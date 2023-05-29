@@ -3,7 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
-	"github.com/hdt3213/rdb/helper"
+	"git.woa.com/cyckercai/rdb/helper"
 	"os"
 	"strings"
 )
@@ -54,6 +54,7 @@ func main() {
 	var seps separators
 	var regexExpr string
 	var noExpired bool
+	var maxLoadMember int
 	flagSet.StringVar(&cmd, "c", "", "command for rdb: json")
 	flagSet.StringVar(&output, "o", "", "output file path")
 	flagSet.IntVar(&n, "n", 0, "")
@@ -61,6 +62,7 @@ func main() {
 	flagSet.Var(&seps, "sep", "separator for flame graph")
 	flagSet.StringVar(&regexExpr, "regex", "", "regex expression")
 	flagSet.BoolVar(&noExpired, "no-expired", false, "filter expired keys")
+	flagSet.IntVar(&maxLoadMember, "max-load-member", -1, "max-load-member")
 	_ = flagSet.Parse(os.Args[1:]) // ExitOnError
 	src := flagSet.Arg(0)
 
@@ -72,7 +74,6 @@ func main() {
 		println("src file is required")
 		return
 	}
-
 	var options []interface{}
 	if regexExpr != "" {
 		options = append(options, helper.WithRegexOption(regexExpr))
@@ -80,9 +81,14 @@ func main() {
 	if noExpired {
 		options = append(options, helper.WithNoExpiredOption())
 	}
+	if maxLoadMember > 0 {
+		options = append(options, helper.WithMaxLoadMemberOption(maxLoadMember))
+	}
 
 	var err error
 	switch cmd {
+	case "keys":
+		err = helper.Keys(src, output, options...)
 	case "json":
 		err = helper.ToJsons(src, output, options...)
 	case "memory":

@@ -3,7 +3,7 @@ package core
 import (
 	"encoding/binary"
 	"fmt"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 const (

@@ -1,7 +1,7 @@
 package memprofiler
 
 import (
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 // used to evaluate memory usage

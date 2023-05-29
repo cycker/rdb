@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"git.woa.com/cyckercai/rdb/bucket"
 	"time"
 )
 
@@ -70,6 +71,7 @@ type RedisObject interface {
 	GetElemCount() int
 	// GetEncoding returns encoding of object
 	GetEncoding() string
+	SetBucket()
 }
 
 // BaseObject is basement of redis object
@@ -81,6 +83,10 @@ type BaseObject struct {
 	Type       string      `json:"type"`                 // Type is one of string/list/set/hash/zset
 	Encoding   string      `json:"encoding"`             // Encoding is the exact encoding method
 	Extra      interface{} `json:"-"`                    // Extra stores more detail of encoding for memory profiler and other usages
+	RealMember int         `json:"member"`               // 真实的Memeber数量.
+	LoadMember int         `json:"-"`                    // 受max-load-members影响
+	IdleTime   *uint64     `json:"idle_time,omitempty"`  // IdleTime is idle time of key
+	Bucket     *int        `json:"bucket,omitempty"`     // Bucket is bucket of key 用指针，是希望它能在json序列化时，不输出空值
 }
 
 // GetKey returns key of object
@@ -105,12 +111,21 @@ func (o *BaseObject) GetExpiration() *time.Time {
 
 // GetSize  returns rdb value size in Byte
 func (o *BaseObject) GetSize() int {
+	if o.RealMember > 0 {
+		return o.Size * o.RealMember / o.LoadMember
+	}
 	return o.Size
 }
 
 // GetElemCount returns number of elements in list/set/hash/zset
 func (o *BaseObject) GetElemCount() int {
 	return 0
+}
+
+// SetBucket set Bucket Field
+func (o *BaseObject) SetBucket() {
+	v := int(bucket.GetBucket(o.Key))
+	o.Bucket = &v
 }
 
 // StringObject stores a string object

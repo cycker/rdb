@@ -3,27 +3,37 @@ package core
 import (
 	"encoding/binary"
 	"fmt"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 	"math"
 	"sort"
 	"strconv"
 )
 
-func (dec *Decoder) readSet() ([][]byte, error) {
+func (dec *Decoder) readSet() ([][]byte, int, error) {
 	size64, _, err := dec.readLength()
+
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	size := int(size64)
-	values := make([][]byte, 0, size)
-	for i := 0; i < size; i++ {
+
+	realSize := int(size64)
+	valSize := int(size64)
+	if realSize > dec.maxMember && dec.maxMember > 0 {
+		valSize = dec.maxMember
+	}
+	values := make([][]byte, 0, valSize)
+
+	for i := 0; i < realSize; i++ {
 		val, err := dec.readString()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+		if i > dec.maxMember && dec.maxMember > 0 {
+			continue
 		}
 		values = append(values, val)
 	}
-	return values, nil
+	return values, realSize, nil
 }
 
 func (dec *Decoder) readIntSet() (result [][]byte, detail *model.IntsetDetail, err error) {

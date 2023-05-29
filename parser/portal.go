@@ -2,8 +2,8 @@
 package parser
 
 import (
-	"github.com/hdt3213/rdb/core"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/core"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 const (

@@ -3,31 +3,37 @@ package core
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 /*
 	if hlen <= ZIPMAP_VALUE_MAX_FREE
 */
 
-func (dec *Decoder) readHashMap() (map[string][]byte, error) {
+func (dec *Decoder) readHashMap() (map[string][]byte, int, error) {
 	size, _, err := dec.readLength()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+
+	realSize := size
+
 	m := make(map[string][]byte)
 	for i := 0; i < int(size); i++ {
 		field, err := dec.readString()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		value, err := dec.readString()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+		if dec.maxMember > 0 && i > dec.maxMember {
+			continue
 		}
 		m[unsafeBytes2Str(field)] = value
 	}
-	return m, nil
+	return m, int(realSize), nil
 }
 
 func (dec *Decoder) readZipMapHash() (map[string][]byte, error) {

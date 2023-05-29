@@ -2,13 +2,14 @@ package helper
 
 import (
 	"fmt"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 	"regexp"
 	"time"
 )
 
 type decoder interface {
 	Parse(cb func(object model.RedisObject) bool) error
+	SetMaxLoadMember(int)
 }
 
 type regexDecoder struct {
@@ -23,6 +24,10 @@ func (d *regexDecoder) Parse(cb func(object model.RedisObject) bool) error {
 		}
 		return true
 	})
+}
+
+func (d *regexDecoder) SetMaxLoadMember(maxMember int) {
+	d.dec.SetMaxLoadMember(maxMember)
 }
 
 // regexWrapper returns
@@ -45,6 +50,14 @@ func WithRegexOption(expr string) RegexOption {
 	return &expr
 }
 
+// MaxLoadMemberOption enable regex filters
+type MaxLoadMemberOption *int
+
+// WithMaxLoadMemberOption creates a WithRegexOption from regex expression
+func WithMaxLoadMemberOption(maxMember int) MaxLoadMemberOption {
+	return &maxMember
+}
+
 // noExpiredDecoder filter all expired keys
 type noExpiredDecoder struct {
 	dec decoder
@@ -61,6 +74,10 @@ func (d *noExpiredDecoder) Parse(cb func(object model.RedisObject) bool) error {
 	})
 }
 
+func (d *noExpiredDecoder) SetMaxLoadMember(maxMember int) {
+	d.dec.SetMaxLoadMember(maxMember)
+}
+
 // NoExpiredOption tells decoder to filter all expired keys
 type NoExpiredOption bool
 
@@ -72,12 +89,15 @@ func WithNoExpiredOption() NoExpiredOption {
 func wrapDecoder(dec decoder, options ...interface{}) (decoder, error) {
 	var regexOpt RegexOption
 	var noExpiredOpt NoExpiredOption
+	var maxLoadMemberOpt MaxLoadMemberOption
 	for _, opt := range options {
 		switch o := opt.(type) {
 		case RegexOption:
 			regexOpt = o
 		case NoExpiredOption:
 			noExpiredOpt = o
+		case MaxLoadMemberOption:
+			maxLoadMemberOpt = o
 		}
 	}
 	if regexOpt != nil {
@@ -91,6 +111,9 @@ func wrapDecoder(dec decoder, options ...interface{}) (decoder, error) {
 		dec = &noExpiredDecoder{
 			dec: dec,
 		}
+	}
+	if maxLoadMemberOpt != nil && *maxLoadMemberOpt > 0 {
+		dec.SetMaxLoadMember(*maxLoadMemberOpt)
 	}
 	return dec, nil
 }

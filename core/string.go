@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/hdt3213/rdb/lzf"
+	"git.woa.com/cyckercai/rdb/lzf"
 	"math"
 	"strconv"
 )

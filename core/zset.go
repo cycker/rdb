@@ -1,20 +1,26 @@
 package core
 
 import (
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 	"strconv"
 )
 
-func (dec *Decoder) readZSet(zset2 bool) ([]*model.ZSetEntry, error) {
+func (dec *Decoder) readZSet(zset2 bool) ([]*model.ZSetEntry, int, error) {
 	length, _, err := dec.readLength()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	entries := make([]*model.ZSetEntry, 0, int(length))
+	realSize := int(length)
+	vLen := int(length)
+	if dec.maxMember > 0 && realSize > dec.maxMember {
+		vLen = dec.maxMember
+	}
+	maxMemberUint64 := uint64(dec.maxMember)
+	entries := make([]*model.ZSetEntry, 0, vLen)
 	for i := uint64(0); i < length; i++ {
 		member, err := dec.readString()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		var score float64
 		if zset2 {
@@ -23,14 +29,17 @@ func (dec *Decoder) readZSet(zset2 bool) ([]*model.ZSetEntry, error) {
 			score, err = dec.readLiteralFloat()
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+		if dec.maxMember > 0 && i > maxMemberUint64 {
+			continue
 		}
 		entries = append(entries, &model.ZSetEntry{
 			Member: unsafeBytes2Str(member),
 			Score:  score,
 		})
 	}
-	return entries, nil
+	return entries, realSize, nil
 }
 
 func (dec *Decoder) readZipListZSet() ([]*model.ZSetEntry, *model.ZiplistDetail, error) {

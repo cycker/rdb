@@ -3,7 +3,7 @@ package core
 import (
 	"encoding/binary"
 	"errors"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 const (
@@ -21,21 +21,29 @@ const (
 	zipBigPrevLen = 0xfe
 )
 
-func (dec *Decoder) readList() ([][]byte, error) {
+func (dec *Decoder) readList() ([][]byte, int, error) {
 	size64, _, err := dec.readLength()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	size := int(size64)
-	values := make([][]byte, 0, size)
-	for i := 0; i < size; i++ {
+	realSize := int(size64)
+	valSize := int(size64)
+	if dec.maxMember > 0 && realSize > dec.maxMember {
+		valSize = dec.maxMember
+	}
+	values := make([][]byte, 0, valSize)
+	for i := 0; i < realSize; i++ {
 		val, err := dec.readString()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+		if dec.maxMember > 0 && i > dec.maxMember {
+			continue
 		}
 		values = append(values, val)
 	}
-	return values, nil
+
+	return values, realSize, nil
 }
 
 func (dec *Decoder) readQuickList() ([][]byte, *model.QuicklistDetail, error) {

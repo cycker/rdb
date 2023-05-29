@@ -1,7 +1,7 @@
 package core
 
 import (
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 	"os"
 	"path/filepath"
 	"testing"

@@ -3,16 +3,16 @@ package helper
 import (
 	"errors"
 	"fmt"
+	"git.woa.com/cyckercai/rdb/core"
+	"git.woa.com/cyckercai/rdb/model"
 	"github.com/bytedance/sonic"
-	"github.com/hdt3213/rdb/core"
-	"github.com/hdt3213/rdb/model"
 	"os"
 )
 
 var jsonEncoder = sonic.ConfigDefault
 
-// ToJsons read rdb file and convert to json file
-func ToJsons(rdbFilename string, jsonFilename string, options ...interface{}) error {
+// Keys read rdb file and convert to json file
+func Keys(rdbFilename string, jsonFilename string, options ...interface{}) error {
 	if rdbFilename == "" {
 		return errors.New("src file path is required")
 	}
@@ -39,6 +39,44 @@ func ToJsons(rdbFilename string, jsonFilename string, options ...interface{}) er
 	if dec, err = wrapDecoder(dec, options...); err != nil {
 		return err
 	}
+
+	err = dec.Parse(func(object model.RedisObject) bool {
+		jsonFile.WriteString(fmt.Sprintf("%s\n", object.GetKey()))
+		return true
+	})
+
+	return nil
+}
+
+// ToJsons read rdb file and convert to json file
+func ToJsons(rdbFilename string, jsonFilename string, options ...interface{}) error {
+	if rdbFilename == "" {
+		return errors.New("src file path is required")
+	}
+	if jsonFilename == "" {
+		return errors.New("output file path is required")
+	}
+	// open file
+	rdbFile, err := os.Open(rdbFilename)
+	if err != nil {
+		return fmt.Errorf("open rdb %s failed, %v", rdbFilename, err)
+	}
+	defer func() {
+		_ = rdbFile.Close()
+	}()
+	jsonFile, err := os.Create(jsonFilename)
+	if err != nil {
+		return fmt.Errorf("create json %s failed, %v", jsonFilename, err)
+	}
+	defer func() {
+		_ = jsonFile.Close()
+	}()
+	// create decoder
+	var dec decoder = core.NewDecoder(rdbFile).WithSpecialOpCode()
+
+	if dec, err = wrapDecoder(dec, options...); err != nil {
+		return err
+	}
 	// parse rdb
 	_, err = jsonFile.WriteString("[\n")
 	if err != nil {
@@ -46,6 +84,7 @@ func ToJsons(rdbFilename string, jsonFilename string, options ...interface{}) er
 	}
 	empty := true
 	err = dec.Parse(func(object model.RedisObject) bool {
+		object.SetBucket()
 		data, err := jsonEncoder.Marshal(object) // enable SortMapKeys to ensure same result
 		if err != nil {
 			fmt.Printf("json marshal failed: %v", err)

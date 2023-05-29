@@ -2,7 +2,7 @@ package core
 
 import (
 	"bytes"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 	"testing"
 )
 

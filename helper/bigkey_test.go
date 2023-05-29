@@ -1,7 +1,7 @@
 package helper
 
 import (
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/model"
 	"math/rand"
 	"os"
 	"path/filepath"

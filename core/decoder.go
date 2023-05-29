@@ -7,8 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/hdt3213/rdb/memprofiler"
-	"github.com/hdt3213/rdb/model"
+	"git.woa.com/cyckercai/rdb/memprofiler"
+	"git.woa.com/cyckercai/rdb/model"
 	"io"
 	"strconv"
 	"time"
@@ -22,6 +22,7 @@ type Decoder struct {
 
 	withSpecialOpCode bool
 	withSpecialTypes  map[string]ModuleTypeHandleFunc
+	maxMember         int
 }
 
 // NewDecoder creates a new RDB decoder
@@ -30,7 +31,21 @@ func NewDecoder(reader io.Reader) *Decoder {
 	parser.input = bufio.NewReader(reader)
 	parser.buffer = make([]byte, 8)
 	parser.withSpecialTypes = make(map[string]ModuleTypeHandleFunc)
+	parser.maxMember = 0
 	return parser
+}
+
+func (dec *Decoder) SetMaxLoadMember(maxMember int) {
+	if maxMember < 0 {
+		panic("maxMember must be greater than 0")
+	}
+	dec.maxMember = maxMember
+}
+
+// WithMaxLoadMember enables returning model.AuxObject to callback
+func (dec *Decoder) WithMaxLoadMember(maxMember int) *Decoder {
+	dec.SetMaxLoadMember(maxMember)
+	return dec
 }
 
 // WithSpecialOpCode enables returning model.AuxObject to callback
@@ -60,6 +75,8 @@ const (
 	opCodeExpireTime   = 253 /* Old expire time in seconds. */
 	opCodeSelectDB     = 254 /* DB number of the following keys. */
 	opCodeEOF          = 255
+	opCodeTransInfo    = 200 // 0xc8 是2.8.17自研版迁移后留下来的一个特殊的opCode
+	opCodeLockingKey   = 201 // 0xc9 是2.8.17自研版迁移后留下来的一个特殊的opCode
 )
 
 const (
@@ -141,19 +158,23 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Value:      bs,
 		}, nil
 	case typeList:
-		list, err := dec.readList()
+		list, realSize, err := dec.readList()
 		if err != nil {
 			return nil, err
 		}
+		base.RealMember = realSize
+		base.LoadMember = len(list)
 		return &model.ListObject{
 			BaseObject: base,
 			Values:     list,
 		}, nil
 	case typeSet:
-		set, err := dec.readSet()
+		set, realSize, err := dec.readSet()
 		if err != nil {
 			return nil, err
 		}
+		base.RealMember = realSize
+		base.LoadMember = len(set)
 		return &model.SetObject{
 			BaseObject: base,
 			Members:    set,
@@ -169,10 +190,12 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Members:    set,
 		}, nil
 	case typeHash:
-		hash, err := dec.readHashMap()
+		hash, realSize, err := dec.readHashMap()
 		if err != nil {
 			return nil, err
 		}
+		base.RealMember = realSize
+		base.LoadMember = len(hash)
 		return &model.HashObject{
 			BaseObject: base,
 			Hash:       hash,
@@ -235,16 +258,20 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Hash:       m,
 		}, nil
 	case typeZset:
-		entries, err := dec.readZSet(false)
+		entries, realSize, err := dec.readZSet(false)
 		if err != nil {
 			return nil, err
 		}
+		base.RealMember = realSize
+		base.LoadMember = len(entries)
 		return &model.ZSetObject{
 			BaseObject: base,
 			Entries:    entries,
 		}, nil
 	case typeZset2:
-		entries, err := dec.readZSet(true)
+		entries, realSize, err := dec.readZSet(true)
+		base.RealMember = realSize
+		base.LoadMember = len(entries)
 		if err != nil {
 			return nil, err
 		}
@@ -296,6 +323,8 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 	var dbIndex int
 	var expireMs int64
+	var idleTimeMs *uint64
+
 	for {
 		b, err := dec.readByte()
 		if err != nil {
@@ -376,10 +405,25 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			}
 			continue
 		} else if b == opCodeIdle {
-			_, _, err = dec.readLength()
+			var v uint64
+			v, _, err = dec.readLength()
 			if err != nil {
 				return err
 			}
+			idleTimeMs = &v
+			continue
+		} else if b == opCodeTransInfo {
+			// fmt.Printf("opCodeTransInfo start\n")
+			_, err = dec.readString()
+			if err != nil {
+				// fmt.Printf("opCodeTransInfo readString err\n")
+				return err
+			}
+			// fmt.Printf("opCodeTransInfo readString return %s %v\n", xx, err)
+			// fmt.Printf("opCodeTransInfo end\n")
+			continue
+		} else if b == opCodeLockingKey {
+			fmt.Printf("opCodeLockingKey error\n")
 			continue
 		}
 		key, err := dec.readString()
@@ -395,6 +439,8 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			base.Expiration = &expiration
 			expireMs = 0 // reset expire ms
 		}
+
+		base.IdleTime = idleTimeMs
 		obj, err := dec.readObject(b, base)
 		if err != nil {
 			return err
