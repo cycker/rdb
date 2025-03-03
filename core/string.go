@@ -4,9 +4,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"git.woa.com/cyckercai/rdb/lzf"
 	"math"
 	"strconv"
+	"unicode"
+
+	"git.woa.com/cyckercai/rdb/lzf"
 )
 
 const (
@@ -88,11 +90,11 @@ func (dec *Decoder) readString() ([]byte, error) {
 			b, err := dec.readByte()
 			return []byte(strconv.Itoa(int(int8(b)))), err
 		case encodeInt16:
-			b, err := dec.readUint16()
-			return []byte(strconv.Itoa(int(int16(b)))), err
+			b, err := dec.readInt16()
+			return []byte(strconv.Itoa(int(b))), err
 		case encodeInt32:
-			b, err := dec.readUint32()
-			return []byte(strconv.Itoa(int(int32(b)))), err
+			b, err := dec.readInt32()
+			return []byte(strconv.Itoa(int(b))), err
 		case encodeLZF:
 			return dec.readLZF()
 		default:
@@ -105,24 +107,24 @@ func (dec *Decoder) readString() ([]byte, error) {
 	return res, err
 }
 
-func (dec *Decoder) readUint16() (uint16, error) {
+func (dec *Decoder) readInt16() (int16, error) {
 	err := dec.readFull(dec.buffer[:2])
 	if err != nil {
 		return 0, fmt.Errorf("read uint16 error: %v", err)
 	}
 
 	i := binary.LittleEndian.Uint16(dec.buffer[:2])
-	return i, nil
+	return int16(i), nil
 }
 
-func (dec *Decoder) readUint32() (uint32, error) {
+func (dec *Decoder) readInt32() (int32, error) {
 	err := dec.readFull(dec.buffer[:4])
 	if err != nil {
 		return 0, fmt.Errorf("read uint16 error: %v", err)
 	}
 
 	i := binary.LittleEndian.Uint32(dec.buffer[:4])
-	return i, nil
+	return int32(i), nil
 }
 
 func (dec *Decoder) readLiteralFloat() (float64, error) {
@@ -157,6 +159,14 @@ func (dec *Decoder) readFloat() (float64, error) {
 	}
 	bits := binary.LittleEndian.Uint64(dec.buffer)
 	return math.Float64frombits(bits), nil
+}
+func (dec *Decoder) readFloat32() (f float32, err error) {
+	err = dec.readFull(dec.buffer[:4])
+	if err != nil {
+		return 0, err
+	}
+	bits := binary.LittleEndian.Uint32(dec.buffer[:4])
+	return math.Float32frombits(bits), nil
 }
 
 func (dec *Decoder) readLZF() ([]byte, error) {
@@ -207,11 +217,11 @@ func (enc *Encoder) writeSimpleString(s string) error {
 }
 
 func (enc *Encoder) tryWriteIntString(s string) (bool, error) {
-	intVal, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		// is not a integer
+	intVal, ok := isEncodableUint32(s)
+	if !ok {
 		return false, nil
 	}
+	var err error
 	if intVal >= math.MinInt8 && intVal <= math.MaxInt8 {
 		err = enc.write([]byte{encodeInt8Prefix, byte(int8(intVal))})
 	} else if intVal >= math.MinInt16 && intVal <= math.MaxInt16 {
@@ -224,6 +234,9 @@ func (enc *Encoder) tryWriteIntString(s string) (bool, error) {
 		buf[0] = encodeInt32Prefix
 		binary.LittleEndian.PutUint32(buf[1:], uint32(int32(intVal)))
 		err = enc.write(buf)
+	} else {
+		// beyond int32 range, but within int64 range
+		return false, nil
 	}
 	if err != nil {
 		return true, err
@@ -308,4 +321,27 @@ func (enc *Encoder) writeFloat64(f float64) error {
 	bin := math.Float64bits(f)
 	binary.LittleEndian.PutUint64(enc.buffer, bin)
 	return enc.write(enc.buffer)
+}
+
+// a string might be encoded as an integer, but only subset (aka uint32) of the number set
+// can be encoded and then decoded back.
+// e.g. the following strings can not be encoded as an integer:
+// "007", "-0", "-1", "+0", "+1", "0x11"
+func isEncodableUint32(s string) (int64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	if s[0] == '0' && len(s) > 1 {
+		return 0, false
+	}
+	for _, r := range s {
+		if !unicode.IsDigit(r) {
+			return 0, false
+		}
+	}
+	intVal, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return intVal, true
 }

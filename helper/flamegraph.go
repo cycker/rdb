@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"git.woa.com/cyckercai/rdb/core"
-	"git.woa.com/cyckercai/rdb/d3flame"
-	"git.woa.com/cyckercai/rdb/model"
 	"os"
 	"strconv"
 	"strings"
+
+	"git.woa.com/cyckercai/rdb/core"
+	"git.woa.com/cyckercai/rdb/d3flame"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 // TrimThreshold is the min count of keys to enable trim

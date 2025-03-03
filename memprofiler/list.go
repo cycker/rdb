@@ -1,9 +1,10 @@
 package memprofiler
 
 import (
-	"git.woa.com/cyckercai/rdb/model"
 	"math"
 	"strconv"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 func sizeOfListObject(obj *model.ListObject) int {

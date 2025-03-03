@@ -2,8 +2,12 @@ package core
 
 import (
 	"bytes"
-	"git.woa.com/cyckercai/rdb/model"
+	"math"
+	"math/rand"
+	"strconv"
 	"testing"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 func TestListEncoding(t *testing.T) {
@@ -17,6 +21,12 @@ func TestListEncoding(t *testing.T) {
 		},
 		"1": {
 			[]byte("1"), []byte("2"), []byte("3"), []byte("4"),
+		},
+		"001": {
+			[]byte("001"), []byte("0x11"), []byte("000"), []byte("0"),
+		},
+		"0": {
+			[]byte("0x11"), []byte("001"), []byte("11111111"), []byte("1"),
 		},
 		"large": list,
 	}
@@ -72,19 +82,40 @@ func TestZipListEncoding(t *testing.T) {
 	buf := bytes.NewBuffer(nil)
 	enc := NewEncoder(buf).SetListZipListOpt(64, 64)
 	list := []string{
+		"",
 		"0",
 		"1",
-		"12",
 		"13",
-		"-1",
 		"127",
+		"32766",
 		"8388607",
 		"16777216",
 		"2147483647",
 		"21474836471",
 		"a",
+		"abc",
+		"007",
+		"+0",
+		"-0",
+		"+1",
+		"-1",
+		"0x11",
+		"0o00",
+		strconv.Itoa(math.MaxInt8),
+		strconv.Itoa(math.MinInt8),
+		strconv.Itoa(math.MaxInt16),
+		strconv.Itoa(math.MinInt16),
+		strconv.Itoa(math.MaxInt32),
+		strconv.Itoa(math.MaxInt32) + "1",
+		strconv.Itoa(math.MinInt32),
+		strconv.Itoa(math.MinInt32) + "1",
+		strconv.Itoa(math.MaxInt64),
+		strconv.Itoa(math.MaxInt64) + "1",
+		strconv.Itoa(math.MinInt64),
+		strconv.Itoa(math.MinInt64) + "1",
 		RandString(60),
 		RandString(1638),
+		RandString(10000),
 	}
 	err := enc.writeZipList(list)
 	if err != nil {
@@ -105,6 +136,40 @@ func TestZipListEncoding(t *testing.T) {
 		actualV := string(actual[i])
 		if expectV != actualV {
 			t.Errorf("illegal value at %d", i)
+		}
+	}
+}
+
+func TestRandomZipListEncoding(t *testing.T) {
+	size := 32
+	round := 10000
+	list := make([]string, size)
+	for r := 0; r < round; r++ {
+		for i := 0; i < size; i++ {
+			list[i] = RandString(rand.Intn(50))
+		}
+		buf := bytes.NewBuffer(nil)
+		enc := NewEncoder(buf).SetListZipListOpt(64, 64)
+		err := enc.writeZipList(list)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		dec := NewDecoder(buf)
+		actual, err := dec.readZipList()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if len(list) != len(actual) {
+			t.Error("wrong result size")
+			return
+		}
+		for i, expectV := range list {
+			actualV := string(actual[i])
+			if expectV != actualV {
+				t.Errorf("illegal value at %d", i)
+			}
 		}
 	}
 }

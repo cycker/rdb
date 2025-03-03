@@ -4,64 +4,12 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"github.com/emirpasic/gods/sets/treeset"
 	"git.woa.com/cyckercai/rdb/bytefmt"
 	"git.woa.com/cyckercai/rdb/core"
 	"git.woa.com/cyckercai/rdb/model"
 	"os"
 	"strconv"
 )
-
-type redisTreeSet struct {
-	set      *treeset.Set
-	capacity int
-}
-
-func (h *redisTreeSet) GetMin() model.RedisObject {
-	iter := h.set.Iterator()
-	iter.End()
-	if iter.Prev() {
-		raw := iter.Value()
-		return raw.(model.RedisObject)
-	}
-	return nil
-}
-
-// Append new object into tree set
-// time complexity: O(n*log(m)), n is number of redis object, m is heap capacity. m if far less than n
-func (h *redisTreeSet) Append(x model.RedisObject) {
-	if h.set.Size() < h.capacity {
-		h.set.Add(x)
-		return
-	}
-	// if heap is full && x.Size > minSize, then pop min
-	min := h.GetMin()
-	if min.GetSize() < x.GetSize() {
-		h.set.Remove(min)
-		h.set.Add(x)
-	}
-}
-
-func (h *redisTreeSet) Dump() []model.RedisObject {
-	result := make([]model.RedisObject, 0, h.set.Size())
-	iter := h.set.Iterator()
-	for iter.Next() {
-		result = append(result, iter.Value().(model.RedisObject))
-	}
-	return result
-}
-
-func newRedisHeap(cap int) *redisTreeSet {
-	s := treeset.NewWith(func(a, b interface{}) int {
-		o1 := a.(model.RedisObject)
-		o2 := b.(model.RedisObject)
-		return o2.GetSize() - o1.GetSize() // desc order
-	})
-	return &redisTreeSet{
-		set:      s,
-		capacity: cap,
-	}
-}
 
 // FindBiggestKeys read rdb file and find the largest N keys.
 // The invoker owns output, FindBiggestKeys won't close it
@@ -83,9 +31,9 @@ func FindBiggestKeys(rdbFilename string, topN int, output *os.File, options ...i
 	if dec, err = wrapDecoder(dec, options...); err != nil {
 		return err
 	}
-	topList := newRedisHeap(topN)
+	top := newToplist(topN)
 	err = dec.Parse(func(object model.RedisObject) bool {
-		topList.Append(object)
+		top.add(object)
 		return true
 	})
 	if err != nil {
@@ -97,9 +45,8 @@ func FindBiggestKeys(rdbFilename string, topN int, output *os.File, options ...i
 	}
 	csvWriter := csv.NewWriter(output)
 	defer csvWriter.Flush()
-	iter := topList.set.Iterator()
-	for iter.Next() {
-		object := iter.Value().(model.RedisObject)
+	for _, o := range top.list {
+		object := o.(model.RedisObject)
 		err = csvWriter.Write([]string{
 			strconv.Itoa(object.GetDBIndex()),
 			object.GetKey(),

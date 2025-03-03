@@ -2,11 +2,12 @@ package helper
 
 import (
 	"bufio"
-	"github.com/bytedance/sonic"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bytedance/sonic"
 )
 
 func compareFileByLine(t *testing.T, fn1, fn2 string) (bool, error) {
@@ -66,6 +67,9 @@ func TestToJson(t *testing.T) {
 		}
 	}()
 	testCases := []string{
+		"stream_listoacks_3",
+		"issue27",
+		"set_listpack",
 		"stream_listpacks_2",
 		"stream_listpacks_1",
 		"listpack",

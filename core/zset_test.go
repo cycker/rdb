@@ -2,8 +2,9 @@ package core
 
 import (
 	"bytes"
-	"git.woa.com/cyckercai/rdb/model"
 	"testing"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 func TestZSetEncoding(t *testing.T) {
@@ -33,6 +34,16 @@ func TestZSetEncoding(t *testing.T) {
 			{
 				Member: "zxcv",
 				Score:  2.8,
+			},
+		},
+		"007": {
+			{
+				Member: "000",
+				Score:  3.1,
+			},
+			{
+				Member: "0x10",
+				Score:  9.99,
 			},
 		},
 		"large": entries,

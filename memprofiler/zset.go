@@ -2,6 +2,8 @@ package memprofiler
 
 import (
 	"git.woa.com/cyckercai/rdb/model"
+
+	"math"
 	"math/rand"
 )
 
@@ -10,8 +12,11 @@ func skipListOverhead(size int) int {
 }
 
 func skipListEntryOverhead() int {
-	return hashTableEntryOverhead() + 2*sizeOfPointer() + 8 + (sizeOfPointer()+8)*zsetRandomLevel()
+	return hashTableEntryOverhead() + 2*sizeOfPointer() + 8 + int(math.Round(float64(sizeOfPointer()+8)*MathExpectationOfRandomLevel))
 }
+
+// MathExpectationOfRandomLevel is mathematical expectation of zsetRandomLevel(), used to guarantee the stable results
+const MathExpectationOfRandomLevel = 1.33
 
 func zsetRandomLevel() int {
 	const maxLevel = 32
@@ -31,6 +36,9 @@ func zsetRandomLevel() int {
 func sizeOfZSetObject(o *model.ZSetObject) int {
 	if o.GetEncoding() == model.ZipListEncoding {
 		extra := o.Extra.(*model.ZiplistDetail)
+		return extra.RawStringSize
+	} else if o.GetEncoding() == model.ListPackEncoding {
+		extra := o.Extra.(*model.ListpackDetail)
 		return extra.RawStringSize
 	}
 	size := skipListOverhead(len(o.Entries))

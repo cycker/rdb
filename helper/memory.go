@@ -4,12 +4,13 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"git.woa.com/cyckercai/rdb/bytefmt"
-	"git.woa.com/cyckercai/rdb/core"
-	"git.woa.com/cyckercai/rdb/model"
 	"os"
 	"strconv"
 	"time"
+
+	"git.woa.com/cyckercai/rdb/bytefmt"
+	"git.woa.com/cyckercai/rdb/core"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 // MemoryProfile read rdb file and analysis memory usage then write result to csv file

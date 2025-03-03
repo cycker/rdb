@@ -2,10 +2,11 @@ package helper
 
 import (
 	"bytes"
-	"git.woa.com/cyckercai/rdb/model"
 	"io"
 	"sort"
 	"strconv"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 const crlf = "\r\n"

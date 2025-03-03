@@ -2,8 +2,10 @@ package core
 
 import (
 	"bytes"
-	"git.woa.com/cyckercai/rdb/model"
+	"math/rand"
 	"testing"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 func TestHashEncoding(t *testing.T) {
@@ -18,10 +20,16 @@ func TestHashEncoding(t *testing.T) {
 			"n": []byte(RandString(128)),
 			"o": []byte(RandString(128)),
 		},
+		"001": {
+			"007": []byte(RandString(128)),
+		},
+		"000": {
+			"0x11": []byte(RandString(128)),
+		},
 	}
 	m := make(map[string][]byte)
 	for i := 0; i < 1024; i++ {
-		m[RandString(64)] = []byte(RandString(128))
+		m[RandString(rand.Intn(32))] = []byte(RandString(rand.Intn(128)))
 	}
 	mapMap["large"] = m
 	buf := bytes.NewBuffer(nil)

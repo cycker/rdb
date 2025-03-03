@@ -4,8 +4,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash"
-	"hash/crc64"
 	"io"
+
+	"git.woa.com/cyckercai/rdb/crc64jones"
 )
 
 // Encoder is used to generate RDB file
@@ -91,10 +92,9 @@ var stateChanges = map[string]map[string]struct{}{ // state -> allow next states
 
 // NewEncoder creates an encoder instance
 func NewEncoder(writer io.Writer) *Encoder {
-	crcTab := crc64.MakeTable(crc64.ISO)
 	return &Encoder{
 		writer:          writer,
-		crc:             crc64.New(crcTab),
+		crc:             crc64jones.New(),
 		buffer:          make([]byte, 8),
 		state:           startState,
 		existDB:         make(map[uint]struct{}),
@@ -147,7 +147,7 @@ func (enc *Encoder) write(p []byte) error {
 	return nil
 }
 
-var rdbHeader = []byte("REDIS0003")
+var rdbHeader = []byte("REDIS0011")
 
 func (enc *Encoder) validateStateChange(toState string) bool {
 	_, ok := stateChanges[enc.state][toState]

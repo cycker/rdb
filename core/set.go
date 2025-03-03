@@ -3,7 +3,9 @@ package core
 import (
 	"encoding/binary"
 	"fmt"
+
 	"git.woa.com/cyckercai/rdb/model"
+
 	"math"
 	"sort"
 	"strconv"
@@ -74,6 +76,27 @@ func (dec *Decoder) readIntSet() (result [][]byte, detail *model.IntsetDetail, e
 	return
 }
 
+func (dec *Decoder) readListPackSet() ([][]byte, *model.ListpackDetail, error) {
+	buf, err := dec.readString()
+	if err != nil {
+		return nil, nil, err
+	}
+	cursor := 0
+	size := readListPackLength(buf, &cursor)
+	values := make([][]byte, 0, size)
+	for i := 0; i < size; i += 1 {
+		member, err := dec.readListPackEntryAsString(buf, &cursor)
+		if err != nil {
+			return nil, nil, err
+		}
+		values = append(values, member)
+	}
+	detail := &model.ListpackDetail{
+		RawStringSize: len(buf),
+	}
+	return values, detail, nil
+}
+
 func (enc *Encoder) WriteSetObject(key string, values [][]byte, options ...interface{}) error {
 	err := enc.beforeWriteObject(options...)
 	if err != nil {
@@ -83,12 +106,11 @@ func (enc *Encoder) WriteSetObject(key string, values [][]byte, options ...inter
 	if err != nil {
 		return err
 	}
-	if ok {
-		return nil
-	}
-	err = enc.writeSetEncoding(key, values)
-	if err != nil {
-		return err
+	if !ok {
+		err = enc.writeSetEncoding(key, values)
+		if err != nil {
+			return err
+		}
 	}
 	enc.state = writtenObjectState
 	return nil
@@ -122,8 +144,8 @@ func (enc *Encoder) tryWriteIntSetEncoding(key string, values [][]byte) (bool, e
 	intList := make([]int64, len(values))
 	for i, v := range values {
 		str := unsafeBytes2Str(v)
-		intV, err := strconv.ParseInt(str, 10, 64)
-		if err != nil {
+		intV, ok := isEncodableUint64(str)
+		if !ok {
 			return false, nil
 		}
 		if intV < min {

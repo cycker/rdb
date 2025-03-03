@@ -1,8 +1,10 @@
 ![license](https://img.shields.io/github/license/HDT3213/rdb)
-[![Build Status](https://travis-ci.com/HDT3213/rdb.svg?branch=master)](https://app.travis-ci.com/github/HDT3213/rdb)
+![download](https://img.shields.io/github/downloads/hdt3213/rdb/total)
+[![Go Reference](https://pkg.go.dev/badge/github.com/hdt3213/rdb.svg)](https://pkg.go.dev/github.com/hdt3213/rdb)
+<br>
+[![Build Status](https://github.com/hdt3213/rdb/actions/workflows/main.yml/badge.svg)](https://github.com/HDT3213/rdb/actions?query=branch%3Amaster)
 [![Coverage Status](https://coveralls.io/repos/github/HDT3213/rdb/badge.svg?branch=master)](https://coveralls.io/github/HDT3213/rdb?branch=master)
 [![Go Report Card](https://goreportcard.com/badge/github.com/HDT3213/rdb)](https://goreportcard.com/report/github.com/HDT3213/rdb)
-[![Go Reference](https://pkg.go.dev/badge/github.com/hdt3213/rdb.svg)](https://pkg.go.dev/github.com/hdt3213/rdb)
 <br>
 [![Mentioned in Awesome Go](https://awesome.re/mentioned-badge-flat.svg)](https://github.com/avelino/awesome-go)
 
@@ -17,7 +19,7 @@
 - 通过 API 遍历 RDB 文件内容，自定义用途
 - 生成 RDB 文件
 
-支持 RDB 文件版本： 1 <= version <= 10(Redis 7.0)
+支持 RDB 文件版本： 1 <= version <= 12(Redis 7.2)
 
 您可以在这里阅读 RDB 文件格式的详尽介绍：[Golang 实现 Redis(11): RDB 文件格式](https://www.cnblogs.com/Finley/p/16251360.html)
 
@@ -89,6 +91,157 @@ rdb -c json -o intset_16.json cases/intset_16.rdb
 ]
 ```
 
+<details>
+<summary>Json 格式</summary>
+  
+## string 
+
+```json
+{
+    "db": 0,
+    "key": "string",
+    "size": 10, // 估计的内存占用量
+    "type": "string",
+	"expiration":"2022-02-18T06:15:29.18+08:00",
+    "value": "aaaaaaa"
+}
+```
+
+## list
+
+```json
+{
+    "db": 0,
+    "key": "list",
+    "expiration": "2022-02-18T06:15:29.18+08:00",
+    "size": 66,
+    "type": "list",
+    "values": [
+        "7fbn7xhcnu",
+        "lmproj6c2e",
+        "e5lom29act",
+        "yy3ux925do"
+    ]
+}
+```
+
+## set
+
+```json
+{
+    "db": 0,
+    "key": "set",
+    "expiration": "2022-02-18T06:15:29.18+08:00",
+    "size": 39,
+    "type": "set",
+    "members": [
+        "2hzm5rnmkmwb3zqd",
+        "tdje6bk22c6ddlrw"
+    ]
+}
+```
+
+## hash
+
+```json
+{
+    "db": 0,
+    "key": "hash",
+    "size": 64,
+    "type": "hash",
+	"expiration": "2022-02-18T06:15:29.18+08:00",
+    "hash": {
+        "ca32mbn2k3tp41iu": "ca32mbn2k3tp41iu",
+        "mddbhxnzsbklyp8c": "mddbhxnzsbklyp8c"
+    }
+}
+```
+
+## zset
+
+```json
+{
+    "db": 0,
+    "key": "zset",
+    "expiration": "2022-02-18T06:15:29.18+08:00",
+    "size": 57,
+    "type": "zset",
+    "entries": [
+        {
+            "member": "zn4ejjo4ths63irg",
+            "score": 1
+        },
+        {
+            "member": "1ik4jifkg6olxf5n",
+            "score": 2
+        }
+    ]
+}
+```
+
+## stream
+
+```json
+{
+    "db": 0,
+    "key": "mystream",
+    "size": 1776,
+    "type": "stream",
+    "encoding": "",
+    "version": 3, // Version 2 表示 RDB_TYPE_STREAM_LISTPACKS_2, 3 表示RDB_TYPE_STREAM_LISTPACKS_3
+    "entries": [ // StreamEntry 是 redis stream 底层 radix tree 中的一个节点，类型为 listpacks, 其中包含了若干条消息。在使用时无需关心消息属于哪个 entry。
+        {
+            "firstMsgId": "1704557973866-0", // ID of the master entry at listpack head 
+            "fields": [ // master fields, used for compressing size
+                "name",
+                "surname"
+            ],
+            "msgs": [ // messages in entry
+                {
+                    "id": "1704557973866-0",
+                    "fields": {
+                        "name": "Sara",
+                        "surname": "OConnor"
+                    },
+                    "deleted": false
+                }
+            ]
+        }
+    ],
+    "groups": [ // consumer groups
+        {
+            "name": "consumer-group-name",
+            "lastId": "1704557973866-0",
+            "pending": [ // pending messages
+                {
+                    "id": "1704557973866-0",
+                    "deliveryTime": 1704557998397,
+                    "deliveryCount": 1
+                }
+            ],
+            "consumers": [ // consumers in the group
+                {
+                    "name": "consumer-name",
+                    "seenTime": 1704557998397,
+                    "pending": [
+                        "1704557973866-0"
+                    ],
+                    "activeTime": 1704557998397
+                }
+            ],
+            "entriesRead": 1
+        }
+    ],
+    "len": 1, // current number of messages inside this stream
+    "lastId": "1704557973866-0",
+    "firstId": "1704557973866-0",
+    "maxDeletedId": "0-0",
+    "addedEntriesCount": 1
+}
+```
+
+</details>
+
 # 生成内存用量报告
 
 本工具使用 RDB 编码后的大小来估算键值对占用的内存大小。
@@ -118,9 +271,44 @@ database,key,type,size,size_readable,element_count
 0,set,set,39,39B,2
 ```
 
+# 前缀分析
+
+如果您可以根据 key 的前缀区分模块，比如用户数据的 key 是 `User:<uid>`， Post 的模式是 `Post:<postid>`, 用户统计信息是 `Stat:User:???`, Post 的统计信息是 `Stat:User:???`。 那么我们可以通过前缀分析来得到各模块的情况：
+
+```csv
+database,prefix,size,size_readable,key_count
+0,Post:,1170456184,1.1G,701821
+0,Stat:,405483812,386.7M,3759832
+0,Stat:Post:,291081520,277.6M,2775043
+0,User:,241572272,230.4M,265810
+0,Topic:,171146778,163.2M,694498
+0,Topic:Post:,163635096,156.1M,693758
+0,Stat:Post:View,133201208,127M,1387516
+0,Stat:User:,114395916,109.1M,984724
+0,Stat:Post:Comment:,80178504,76.5M,693758
+0,Stat:Post:Like:,77701688,74.1M,693768
+```
+
+命令格式：
+
+```bash
+rdb -c prefix [-n <top-n>] [-max-depth <max-depth>] -o <output_path> <source_path>
+```
+
+- 前缀分析结果按照内存空间从大到小排列，`-n` 选项可以指定输出的数量。默认全部输出。
+
+- `-max-depth` 可以限制前缀树的的最大深度。比如示例中 `Stat:` 的深度是1，`Stat:User:` 和 `Stat:Post:` 的深度是 2。
+
+Example:
+
+```bash
+rdb -c prefix -n 10 -max-depth 2 -o prefix.csv cases/memory.rdb
+```
+
+
 # 火焰图
 
-在很多时候并不是少量的大键值对占据了大部分内存，而是数量巨大的小键值对消耗了很多内存。目前市面上尚无分析工具可以有效处理这个问题。
+在很多时候并不是少量的大键值对占据了大部分内存，而是数量巨大的小键值对消耗了很多内存。
 
 很多企业要求使用 Redis key 采用类似于 `user:basic.info:{userid}` 的命名规范，所以我们可以使用分隔符将 key 拆分并将拥有相同前缀的 key 聚合在一起。
 

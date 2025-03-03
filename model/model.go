@@ -2,8 +2,9 @@ package model
 
 import (
 	"encoding/json"
-	"git.woa.com/cyckercai/rdb/bucket"
 	"time"
+
+	"git.woa.com/cyckercai/rdb/bucket"
 )
 
 const (

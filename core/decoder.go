@@ -7,11 +7,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"git.woa.com/cyckercai/rdb/memprofiler"
-	"git.woa.com/cyckercai/rdb/model"
 	"io"
 	"strconv"
 	"time"
+
+	"git.woa.com/cyckercai/rdb/memprofiler"
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 // Decoder is an instance of rdb parsing process
@@ -54,6 +55,7 @@ func (dec *Decoder) WithSpecialOpCode() *Decoder {
 	return dec
 }
 
+// WithSpecialType enables returning redis module data structure to callback
 func (dec *Decoder) WithSpecialType(moduleType string, f ModuleTypeHandleFunc) *Decoder {
 	dec.withSpecialTypes[moduleType] = f
 	return dec
@@ -63,10 +65,11 @@ var magicNumber = []byte("REDIS")
 
 const (
 	minVersion = 1
-	maxVersion = 10
+	maxVersion = 12
 )
 
 const (
+	opCodeModuleAux    = 247 /* Module auxiliary data. */
 	opCodeIdle         = 248 /* LRU idle time. */
 	opCodeFreq         = 249 /* LFU frequency. */
 	opCodeAux          = 250 /* RDB aux field. */
@@ -100,9 +103,11 @@ const (
 	typeZsetListPack
 	typeListQuickList2
 	typeStreamListPacks2
+	typeSetListPack
+	typeStreamListPacks3
 )
 
-var typeNameMap = map[int]string{
+var encodingMap = map[int]string{
 	typeString:           model.StringEncoding,
 	typeList:             model.ListEncoding,
 	typeSet:              model.SetEncoding,
@@ -120,6 +125,7 @@ var typeNameMap = map[int]string{
 	typeHashListPack:     model.ListPackEncoding,
 	typeZsetListPack:     model.ListPackEncoding,
 	typeListQuickList2:   model.QuickList2Encoding,
+	typeSetListPack:      model.ListPackEncoding,
 }
 
 // checkHeader checks whether input has valid RDB file header
@@ -146,7 +152,7 @@ func (dec *Decoder) checkHeader() error {
 }
 
 func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisObject, error) {
-	base.Encoding = typeNameMap[int(flag)]
+	base.Encoding = encodingMap[int(flag)]
 	switch flag {
 	case typeString:
 		bs, err := dec.readString()
@@ -249,10 +255,11 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Hash:       m,
 		}, nil
 	case typeHashListPack:
-		m, err := dec.readListPackHash()
+		m, extra, err := dec.readListPackHash()
 		if err != nil {
 			return nil, err
 		}
+		base.Extra = extra
 		return &model.HashObject{
 			BaseObject: base,
 			Hash:       m,
@@ -290,17 +297,23 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Entries:    entries,
 		}, nil
 	case typeZsetListPack:
-		entries, err := dec.readListPackZSet()
+		entries, extra, err := dec.readListPackZSet()
 		if err != nil {
 			return nil, err
 		}
+		base.Extra = extra
 		return &model.ZSetObject{
 			BaseObject: base,
 			Entries:    entries,
 		}, nil
-	case typeStreamListPacks, typeStreamListPacks2:
-		isV2 := flag == typeStreamListPacks2
-		stream, err := dec.readStreamListPacks(isV2)
+	case typeStreamListPacks, typeStreamListPacks2, typeStreamListPacks3:
+		var version uint = 1
+		if flag == typeStreamListPacks2 {
+			version = 2
+		} else if flag == typeStreamListPacks3 {
+			version = 3
+		}
+		stream, err := dec.readStreamListPacks(version)
 		if err != nil {
 			return nil, err
 		}
@@ -315,6 +328,16 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			BaseObject: base,
 			ModuleType: moduleType,
 			Value:      val,
+		}, nil
+	case typeSetListPack:
+		set, extra, err := dec.readListPackSet()
+		if err != nil {
+			return nil, err
+		}
+		base.Extra = extra
+		return &model.SetObject{
+			BaseObject: base,
+			Members:    set,
 		}, nil
 	}
 	return nil, fmt.Errorf("unknown type flag: %b", flag)
@@ -424,6 +447,12 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			continue
 		} else if b == opCodeLockingKey {
 			fmt.Printf("opCodeLockingKey error\n")
+			continue
+		} else if b == opCodeModuleAux {
+			_, _, err = dec.readModuleType()
+			if err != nil {
+				return err
+			}
 			continue
 		}
 		key, err := dec.readString()

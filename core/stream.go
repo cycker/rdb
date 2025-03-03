@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/binary"
 	"fmt"
+
 	"git.woa.com/cyckercai/rdb/model"
 )
 
@@ -15,7 +16,7 @@ const (
 	StreamItemFlagSameFields = 1 << 1
 )
 
-func (dec *Decoder) readStreamListPacks(isV2 bool) (*model.StreamObject, error) {
+func (dec *Decoder) readStreamListPacks(version uint) (*model.StreamObject, error) {
 	entries, err := dec.readStreamEntries()
 	if err != nil {
 		return nil, err
@@ -34,7 +35,7 @@ func (dec *Decoder) readStreamListPacks(isV2 bool) (*model.StreamObject, error) 
 		LastId:  lastId,
 	}
 
-	if isV2 {
+	if version >= 2 {
 		firstId, err := dec.readStreamId()
 		if err != nil {
 			return nil, err
@@ -51,12 +52,12 @@ func (dec *Decoder) readStreamListPacks(isV2 bool) (*model.StreamObject, error) 
 		}
 		stream.AddedEntriesCount = addedCount
 	}
-	groups, err := dec.readStreamGroups(isV2)
+	groups, err := dec.readStreamGroups(version)
 	if err != nil {
 		return nil, err
 	}
 	stream.Groups = groups
-	stream.IsV2 = isV2
+	stream.Version = version
 	return stream, nil
 }
 
@@ -123,56 +124,57 @@ func (dec *Decoder) readStreamEntries() ([]*model.StreamEntry, error) {
 // readStreamEntryContent read messages in a stream entry
 func (dec *Decoder) readStreamEntryContent(buf []byte, cursor *int, firstId *model.StreamId) (*model.StreamEntry, error) {
 	// read count
-	count, err := dec.readListPackEntryAsUint(buf, cursor)
+	count, err := dec.readListPackEntryAsInt(buf, cursor)
 	if err != nil {
 		return nil, fmt.Errorf("read stream entry count failed: %v", err)
 	}
-	deleted, err := dec.readListPackEntryAsUint(buf, cursor)
+	deleted, err := dec.readListPackEntryAsInt(buf, cursor)
 	if err != nil {
 		return nil, fmt.Errorf("read stream entry deleted count failed: %v", err)
 	}
 
 	// read field names of master entry
-	fieldNum0, err := dec.readListPackEntryAsUint(buf, cursor)
+	fieldNum0, err := dec.readListPackEntryAsInt(buf, cursor)
 	if err != nil {
 		return nil, fmt.Errorf("read stream field number failed: %v", err)
 	}
 	masterFieldNum := int(fieldNum0)
 	masterFieldNames := make([]string, masterFieldNum)
 	for i := 0; i < masterFieldNum; i++ {
-		name, _, err := dec.readListPackEntry(buf, cursor)
+		name, err := dec.readListPackEntryAsString(buf, cursor)
 		if err != nil {
 			return nil, fmt.Errorf("read field name of stream entry failed: %v", err)
 		}
 		masterFieldNames[i] = string(name)
 	}
-	// read end flag
-	if _, _, err = dec.readListPackEntry(buf, cursor); err != nil {
+	// read lp count of master entry
+	if _, err = dec.readListPackEntryAsString(buf, cursor); err != nil {
 		return nil, fmt.Errorf("read fields end flag failed: %v", err)
 	}
 
 	total := count + deleted
 	msgs := make([]*model.StreamMessage, 0, total)
-	for i := uint64(0); i < total; i++ {
-		flag, err := dec.readListPackEntryAsUint(buf, cursor)
+	for i := int64(0); i < total; i++ {
+		flag, err := dec.readListPackEntryAsInt(buf, cursor)
 		if err != nil {
 			return nil, fmt.Errorf("read stream item flag failed: %v", err)
 		}
-		ms, err := dec.readListPackEntryAsUint(buf, cursor)
+		ms, err := dec.readListPackEntryAsInt(buf, cursor)
 		if err != nil {
 			return nil, fmt.Errorf("read stream item id ms failed: %v", err)
 		}
-		seq, err := dec.readListPackEntryAsUint(buf, cursor)
+		seq, err := dec.readListPackEntryAsInt(buf, cursor)
 		if err != nil {
 			return nil, fmt.Errorf("read stream item id seq failed: %v", err)
 		}
+		// ms and seq may be negative
 		msgId := &model.StreamId{
-			Ms:       ms + firstId.Ms,
-			Sequence: seq + firstId.Sequence,
+			Ms:       uint64(ms + int64(firstId.Ms)),
+			Sequence: uint64(seq + int64(firstId.Sequence)),
 		}
 		fieldNum := masterFieldNum
 		if flag&StreamItemFlagSameFields == 0 {
-			fieldNum0, err := dec.readListPackEntryAsUint(buf, cursor)
+			fieldNum0, err := dec.readListPackEntryAsInt(buf, cursor)
 			if err != nil {
 				return nil, fmt.Errorf("read stream item field number failed: %v", err)
 			}
@@ -189,20 +191,20 @@ func (dec *Decoder) readStreamEntryContent(buf []byte, cursor *int, firstId *mod
 			if flag&StreamItemFlagSameFields > 0 {
 				fieldName = masterFieldNames[i]
 			} else {
-				fieldNameBin, _, err := dec.readListPackEntry(buf, cursor)
+				fieldNameBin, err := dec.readListPackEntryAsString(buf, cursor)
 				if err != nil {
 					return nil, fmt.Errorf("read stream item field name failed: %v", err)
 				}
 				fieldName = unsafeBytes2Str(fieldNameBin)
 			}
-			fieldValue, _, err := dec.readListPackEntry(buf, cursor)
+			fieldValue, err := dec.readListPackEntryAsString(buf, cursor)
 			if err != nil {
 				return nil, fmt.Errorf("read stream item field value failed: %v", err)
 			}
 			msg.Fields[fieldName] = unsafeBytes2Str(fieldValue)
 		}
-		// read end flag
-		if _, _, err = dec.readListPackEntry(buf, cursor); err != nil {
+		// read lp count
+		if _, err = dec.readListPackEntryAsString(buf, cursor); err != nil {
 			return nil, fmt.Errorf("read fields end flag failed: %v", err)
 		}
 		msgs = append(msgs, msg)
@@ -213,7 +215,7 @@ func (dec *Decoder) readStreamEntryContent(buf []byte, cursor *int, firstId *mod
 	}, nil
 }
 
-func (dec *Decoder) readStreamGroups(isV2 bool) ([]*model.StreamGroup, error) {
+func (dec *Decoder) readStreamGroups(version uint) ([]*model.StreamGroup, error) {
 	groupCount, _, err := dec.readLength()
 	if err != nil {
 		return nil, err
@@ -230,7 +232,7 @@ func (dec *Decoder) readStreamGroups(isV2 bool) ([]*model.StreamGroup, error) {
 		}
 
 		var entriesRead uint64
-		if isV2 {
+		if version >= 2 {
 			entriesRead, _, err = dec.readLength()
 			if err != nil {
 				return nil, err
@@ -286,6 +288,13 @@ func (dec *Decoder) readStreamGroups(isV2 bool) ([]*model.StreamGroup, error) {
 				return nil, err
 			}
 			seenTime := binary.LittleEndian.Uint64(dec.buffer)
+			activeTime := seenTime
+			if version >= 3 {
+				if err := dec.readFull(dec.buffer); err != nil {
+					return nil, err
+				}
+				activeTime = binary.LittleEndian.Uint64(dec.buffer)
+			}
 			consumerPendingCount, _, err := dec.readLength()
 			if err != nil {
 				return nil, err
@@ -306,9 +315,10 @@ func (dec *Decoder) readStreamGroups(isV2 bool) ([]*model.StreamGroup, error) {
 				})
 			}
 			consumers = append(consumers, &model.StreamConsumer{
-				SeenTime: seenTime,
-				Name:     unsafeBytes2Str(consumerName),
-				Pending:  consumerPending,
+				SeenTime:   seenTime,
+				Name:       unsafeBytes2Str(consumerName),
+				Pending:    consumerPending,
+				ActiveTime: activeTime,
 			})
 		}
 		groups = append(groups, &model.StreamGroup{

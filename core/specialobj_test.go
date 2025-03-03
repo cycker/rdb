@@ -1,10 +1,11 @@
 package core
 
 import (
-	"git.woa.com/cyckercai/rdb/model"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 func TestWithSpecialObject(t *testing.T) {

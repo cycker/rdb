@@ -2,9 +2,10 @@ package helper
 
 import (
 	"fmt"
-	"git.woa.com/cyckercai/rdb/model"
 	"regexp"
 	"time"
+
+	"git.woa.com/cyckercai/rdb/model"
 )
 
 type decoder interface {

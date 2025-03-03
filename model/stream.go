@@ -5,13 +5,13 @@ import "strconv"
 // StreamObject stores a stream object
 type StreamObject struct {
 	*BaseObject
-	// IsV2 means is RDB_TYPE_STREAM_LISTPACKS_2`
-	IsV2 bool `json:"isV2,omitempty"`
+	// Version 2 means is RDB_TYPE_STREAM_LISTPACKS_2, 3 means is RDB_TYPE_STREAM_LISTPACKS_3
+	Version uint `json:"version,omitempty"`
 	// Entries stores messages in stream
 	Entries []*StreamEntry `json:"entries,omitempty"`
 	// Groups is consumer groups of stream
 	Groups []*StreamGroup `json:"groups,omitempty"`
-	// Length is current number of elements inside this stream
+	// Length is current number of messages inside this stream
 	Length uint64 `json:"len"`
 	// LastId is the ID of last entry in stream
 	LastId *StreamId `json:"lastId"`
@@ -27,8 +27,8 @@ func (obj *StreamObject) GetType() string {
 	return StreamType
 }
 
-// StreamEntry is a group of messages in stream
-// Actually, it is a node of radix tree which may contains
+// StreamEntry is a node in the underlying radix tree of redis stream, of type listpacks, which contains several messages.
+// There is no need to care about which entry the message belongs to when using it.
 type StreamEntry struct {
 	FirstMsgId *StreamId        `json:"firstMsgId"`
 	Fields     []string         `json:"fields"`
@@ -75,7 +75,8 @@ type StreamNAck struct {
 
 // StreamConsumer is a consumer
 type StreamConsumer struct {
-	Name     string      `json:"name"`
-	SeenTime uint64      `json:"seenTime"`
-	Pending  []*StreamId `json:"pending,omitempty"`
+	Name       string      `json:"name"`
+	SeenTime   uint64      `json:"seenTime"`
+	Pending    []*StreamId `json:"pending,omitempty"`
+	ActiveTime uint64      `json:"activeTime"` // since rdb11, see https://github.com/redis/redis/pull/11099
 }
