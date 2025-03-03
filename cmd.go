@@ -4,7 +4,7 @@ import (
 	"flag"
 	"fmt"
 
-	"git.woa.com/cyckercai/rdb/helper"
+	"github.com/hdt3213/rdb/helper"
 
 	"os"
 	"strings"

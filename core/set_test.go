@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/model"
 )
 
 func TestSetEncoding(t *testing.T) {

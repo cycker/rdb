@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"unicode"
 
-	"git.woa.com/cyckercai/rdb/lzf"
+	"github.com/hdt3213/rdb/lzf"
 )
 
 const (

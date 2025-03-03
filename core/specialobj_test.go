@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/model"
 )
 
 func TestWithSpecialObject(t *testing.T) {

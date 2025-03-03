@@ -4,9 +4,9 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"git.woa.com/cyckercai/rdb/bytefmt"
-	"git.woa.com/cyckercai/rdb/core"
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/bytefmt"
+	"github.com/hdt3213/rdb/core"
+	"github.com/hdt3213/rdb/model"
 	"os"
 	"strconv"
 )

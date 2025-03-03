@@ -6,7 +6,7 @@ import (
 	"hash"
 	"io"
 
-	"git.woa.com/cyckercai/rdb/crc64jones"
+	"github.com/hdt3213/rdb/crc64jones"
 )
 
 // Encoder is used to generate RDB file

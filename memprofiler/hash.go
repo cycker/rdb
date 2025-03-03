@@ -1,6 +1,6 @@
 package memprofiler
 
-import "git.woa.com/cyckercai/rdb/model"
+import "github.com/hdt3213/rdb/model"
 
 func hashTableEntryOverhead() int {
 	// See  https://github.com/antirez/redis/blob/unstable/src/dict.h

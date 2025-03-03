@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"git.woa.com/cyckercai/rdb/core"
-	"git.woa.com/cyckercai/rdb/d3flame"
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/core"
+	"github.com/hdt3213/rdb/d3flame"
+	"github.com/hdt3213/rdb/model"
 )
 
 // TrimThreshold is the min count of keys to enable trim

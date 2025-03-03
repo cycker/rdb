@@ -8,9 +8,9 @@ import (
 	"os"
 	"strconv"
 
-	"git.woa.com/cyckercai/rdb/bytefmt"
-	"git.woa.com/cyckercai/rdb/core"
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/bytefmt"
+	"github.com/hdt3213/rdb/core"
+	"github.com/hdt3213/rdb/model"
 )
 
 // PrefixAnalyse read rdb file and find the largest N keys.

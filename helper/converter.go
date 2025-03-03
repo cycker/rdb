@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"git.woa.com/cyckercai/rdb/core"
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/core"
+	"github.com/hdt3213/rdb/model"
 	"github.com/bytedance/sonic"
 )
 

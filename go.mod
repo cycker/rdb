@@ -1,14 +1,12 @@
-module git.woa.com/cyckercai/rdb
+module github.com/hdt3213/rdb
 
-go 1.16
+go 1.23
 
 require (
 	github.com/bytedance/sonic v1.12.1
-	github.com/chenzhuoyu/base64x v0.0.0-20221115062448-fe3a3abad311 // indirect
-	github.com/emirpasic/gods v1.18.1 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.8 // indirect
 	golang.org/x/arch v0.9.0 // indirect
 	golang.org/x/sys v0.24.0 // indirect
 )
 
-replace git.woa.com/cyckercai/rdb => ../rdb
+replace github.com/hdt3213/rdb  => ../rdb

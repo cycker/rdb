@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/model"
 )
 
 const (

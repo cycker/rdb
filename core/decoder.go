@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"git.woa.com/cyckercai/rdb/memprofiler"
-	"git.woa.com/cyckercai/rdb/model"
+	"github.com/hdt3213/rdb/memprofiler"
+	"github.com/hdt3213/rdb/model"
 )
 
 // Decoder is an instance of rdb parsing process
