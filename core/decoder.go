@@ -464,7 +464,7 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			Key: unsafeBytes2Str(key),
 		}
 		if expireMs > 0 {
-			expiration := time.Unix(0, expireMs*int64(time.Millisecond))
+			expiration := time.Unix(expireMs/1000, 0)
 			base.Expiration = &expiration
 			expireMs = 0 // reset expire ms
 		}
