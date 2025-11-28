@@ -105,6 +105,10 @@ const (
 	typeStreamListPacks2
 	typeSetListPack
 	typeStreamListPacks3
+	typeHashMetadataPreGa // 22 added in 7.4
+	typeHashListpackExPre // 23 added in 7.4
+	typeHashMetadata      // 24 added in 7.4
+	typeHashListpackEx    // 25 added in 7.4
 )
 
 var encodingMap = map[int]string{
@@ -339,6 +343,24 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			BaseObject: base,
 			Members:    set,
 		}, nil
+	case typeHashListpackEx:
+		fmt.Printf("typeHashListpackEx start\n")
+		m, extra, err := dec.readHashListpackEx()
+		fmt.Printf("typeHashListpackEx end m: %v, extra: %v, err: %v\n", m, extra, err)
+		if err != nil {
+			return nil, err
+		}
+		base.Extra = extra
+		return &model.HashObject{
+			BaseObject: base,
+			Hash:       m,
+		}, nil
+	case typeHashMetadata:
+		return nil, fmt.Errorf("unknown type flag: %b typeHashMetadata", flag)
+	case typeHashMetadataPreGa:
+		return nil, fmt.Errorf("unknown type flag: %b typeHashMetadataPreGa", flag)
+	case typeHashListpackExPre:
+		return nil, fmt.Errorf("unknown type flag: %b typeHashListpackExPre", flag)
 	}
 	return nil, fmt.Errorf("unknown type flag: %b", flag)
 }

@@ -186,6 +186,50 @@ func (dec *Decoder) readListPackHash() (map[string][]byte, *model.ListpackDetail
 	return m, detail, nil
 }
 
+// readHashListpackEx reads hash listpack ex format (Redis 7.4+)
+// This format supports field expiration time
+// Format: minExpire (from RDB stream as millisecond timestamp), then listpack with field1, value1, expire1, field2, value2, expire2, ...
+func (dec *Decoder) readHashListpackEx() (map[string][]byte, *model.ListpackDetail, error) {
+	// Read minExpire from RDB stream before reading listpack (as millisecond timestamp)
+	err := dec.readFull(dec.buffer)
+	if err != nil {
+		return nil, nil, err
+	}
+	minExpire := int64(binary.LittleEndian.Uint64(dec.buffer))
+	_ = minExpire // minExpire is read but not used for now
+
+	buf, err := dec.readString()
+	if err != nil {
+		return nil, nil, err
+	}
+	cursor := 0
+	size := readListPackLength(buf, &cursor)
+
+	m := make(map[string][]byte)
+	// In hash listpack ex format, entries are stored as: field1, value1, expire1, field2, value2, expire2, ...
+	// Each field has three entries: field, value, expire
+	for i := 0; i < size; i += 3 {
+		key, err := dec.readListPackEntryAsString(buf, &cursor)
+		if err != nil {
+			return nil, nil, err
+		}
+		val, err := dec.readListPackEntryAsString(buf, &cursor)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Read expire (can be assigned to _)
+		_, err = dec.readListPackEntryAsInt(buf, &cursor)
+		if err != nil {
+			return nil, nil, err
+		}
+		m[unsafeBytes2Str(key)] = val
+	}
+	detail := &model.ListpackDetail{
+		RawStringSize: len(buf),
+	}
+	return m, detail, nil
+}
+
 func (enc *Encoder) WriteHashMapObject(key string, hash map[string][]byte, options ...interface{}) error {
 	err := enc.beforeWriteObject(options...)
 	if err != nil {
