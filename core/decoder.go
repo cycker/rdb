@@ -69,17 +69,20 @@ const (
 )
 
 const (
-	opCodeModuleAux    = 247 /* Module auxiliary data. */
-	opCodeIdle         = 248 /* LRU idle time. */
-	opCodeFreq         = 249 /* LFU frequency. */
-	opCodeAux          = 250 /* RDB aux field. */
-	opCodeResizeDB     = 251 /* Hash table resize hint. */
-	opCodeExpireTimeMs = 252 /* Expire time in milliseconds. */
-	opCodeExpireTime   = 253 /* Old expire time in seconds. */
-	opCodeSelectDB     = 254 /* DB number of the following keys. */
-	opCodeEOF          = 255
-	opCodeTransInfo    = 200 // 0xc8 是2.8.17自研版迁移后留下来的一个特殊的opCode
-	opCodeLockingKey   = 201 // 0xc9 是2.8.17自研版迁移后留下来的一个特殊的opCode
+	opCodeModuleAux       = 247 /* Module auxiliary data. */
+	opCodeIdle            = 248 /* LRU idle time. */
+	opCodeFreq            = 249 /* LFU frequency. */
+	opCodeAux             = 250 /* RDB aux field. */
+	opCodeResizeDB        = 251 /* Hash table resize hint. */
+	opCodeExpireTimeMs    = 252 /* Expire time in milliseconds. */
+	opCodeExpireTime      = 253 /* Old expire time in seconds. */
+	opCodeSelectDB        = 254 /* DB number of the following keys. */
+	opCodeEOF             = 255
+	opCodeTransInfo       = 200 // 0xc8 是2.8.17自研版迁移后留下来的一个特殊的opCode
+	opCodeLockingKey      = 201 // 0xc9 是2.8.17自研版迁移后留下来的一个特殊的opCode
+	opCodeFunction2       = 245 // function library data
+	opCodeFunction2_PREGA = 246 // 0xcc 是2.8.17自研版迁移后留下来的一个特殊的opCode
+	opCodeSlotInfo        = 244 // slot info
 )
 
 const (
@@ -502,6 +505,21 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			continue
 		} else if b == opCodeModuleAux {
 			_, _, err = dec.readModuleType()
+			if err != nil {
+				return err
+			}
+			continue
+		} else if b == opCodeFunction2 {
+			// fmt.Printf("opCodeFunction2 error\n")
+			// function library data
+			_, err = dec.readString()
+			if err != nil {
+				return err
+			}
+			continue
+		} else if b == opCodeSlotInfo {
+			// fmt.Printf("opCodeSlotInfo error\n")
+			_, err = dec.readString()
 			if err != nil {
 				return err
 			}
