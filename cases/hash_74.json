@@ -1,0 +1,13 @@
+[
+{"db":0,"key":"redis-ver","size":0,"type":"","encoding":"","member":0,"bucket":328428,"value":"7.4.7"},
+{"db":0,"key":"redis-bits","size":0,"type":"","encoding":"","member":0,"bucket":86127,"value":"64"},
+{"db":0,"key":"ctime","size":0,"type":"","encoding":"","member":0,"bucket":101203,"value":"1764298479"},
+{"db":0,"key":"used-mem","size":0,"type":"","encoding":"","member":0,"bucket":223972,"value":"1428568"},
+{"db":0,"key":"repl-stream-db","size":0,"type":"","encoding":"","member":0,"bucket":6456,"value":"0"},
+{"db":0,"key":"repl-id","size":0,"type":"","encoding":"","member":0,"bucket":236102,"value":"e22e88d27c14de6e0d8062859cfe93b6b805f1dc"},
+{"db":0,"key":"repl-offset","size":0,"type":"","encoding":"","member":0,"bucket":178984,"value":"603057"},
+{"db":0,"key":"aof-base","size":0,"type":"","encoding":"","member":0,"bucket":35621,"value":"0"},
+{"db":0,"key":"","size":0,"type":"","encoding":"","member":0,"bucket":69733,"KeyCount":2,"TTLCount":0},
+{"db":0,"key":"hash:expire:1","size":316,"type":"hash","encoding":"","member":0,"bucket":116839,"hash":{"field1":"hello","field2":"world","field3":"baby"}},
+{"db":0,"key":"hash_big","size":740,"type":"hash","encoding":"hash","member":4,"bucket":320396,"hash":{"K8kJotfmnHyTFPuuGurBb3Q4L9yotvlwJAIi6UBtI1107HWBlHEAfHwOdq7fjvN":"v","MkFjfJUriU5UHYvLLq6BAdGpo2NSJ7vToSFKNufMvxi6Nto6VjtXCcHAkFsYXL":"v","vP6wUD8ZV8Tk9ioFVdGAsWrKhMnkt7iS2jeOJWTT4sFy1Jb1GiSyK3OpkDW8o":"uMm4Yc80nUj8Qb9SKMaMuf0bCiywoZUiEth6egw1V09QuHRcFcJq5yv6TaejJAb","yUs8GlvxPWQ8210QT4zuUdFAJJZaMiXzffGQthOjygkVAtAnD5VOp1jY4uMEFfg":"1"}}
+]

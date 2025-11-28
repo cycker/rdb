@@ -344,9 +344,8 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Members:    set,
 		}, nil
 	case typeHashListpackEx:
-		fmt.Printf("typeHashListpackEx start\n")
-		m, extra, err := dec.readHashListpackEx()
-		fmt.Printf("typeHashListpackEx end m: %v, extra: %v, err: %v\n", m, extra, err)
+		// Listpack 成员数量一般较小，全部解析，不限制数量
+		m, extra, err := dec.readHashListpackEx(false)
 		if err != nil {
 			return nil, err
 		}
@@ -356,11 +355,42 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Hash:       m,
 		}, nil
 	case typeHashMetadata:
-		return nil, fmt.Errorf("unknown type flag: %b typeHashMetadata", flag)
+		m, extra, realSize, err := dec.readHashMetadata(false)
+		if err != nil {
+			return nil, err
+		}
+		base.RealMember = realSize
+		base.LoadMember = len(m)
+		base.Extra = extra
+		return &model.HashObject{
+			BaseObject: base,
+			Hash:       m,
+		}, nil
 	case typeHashMetadataPreGa:
-		return nil, fmt.Errorf("unknown type flag: %b typeHashMetadataPreGa", flag)
+		//fmt.Printf("typeHashMetadataPreGa start\n")
+		m, extra, realSize, err := dec.readHashMetadata(true)
+		if err != nil {
+			return nil, err
+		}
+		base.RealMember = realSize
+		base.LoadMember = len(m)
+		base.Extra = extra
+		return &model.HashObject{
+			BaseObject: base,
+			Hash:       m,
+		}, nil
 	case typeHashListpackExPre:
-		return nil, fmt.Errorf("unknown type flag: %b typeHashListpackExPre", flag)
+		// typeHashListpackExPre is the same as typeHashListpackEx, but with pre version
+		//fmt.Printf("typeHashListpackExPre start\n")
+		m, extra, err := dec.readHashListpackEx(true)
+		if err != nil {
+			return nil, err
+		}
+		base.Extra = extra
+		return &model.HashObject{
+			BaseObject: base,
+			Hash:       m,
+		}, nil
 	}
 	return nil, fmt.Errorf("unknown type flag: %b", flag)
 }

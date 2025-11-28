@@ -1,6 +1,6 @@
 module github.com/hdt3213/rdb
 
-go 1.23
+go 1.24
 
 require (
 	github.com/bytedance/sonic v1.12.1
