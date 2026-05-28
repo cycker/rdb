@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/bytedance/sonic"
 	"github.com/hdt3213/rdb/core"
 	"github.com/hdt3213/rdb/model"
-	"github.com/bytedance/sonic"
 )
 
 var jsonEncoder = sonic.ConfigDefault
@@ -73,7 +73,14 @@ func ToJsons(rdbFilename string, jsonFilename string, options ...interface{}) er
 		_ = jsonFile.Close()
 	}()
 	// create decoder
-	var dec decoder = core.NewDecoder(rdbFile).WithSpecialOpCode()
+	var dec decoder = core.NewDecoder(rdbFile).WithSpecialOpCode().WithSpecialType("ReJSON-RL",
+		func(h core.ModuleTypeHandler, encVersion int) (interface{}, error) {
+			reJson, err := h.ReadReJson()
+			if err != nil {
+				return nil, err
+			}
+			return reJson, nil
+		})
 
 	if dec, err = wrapDecoder(dec, options...); err != nil {
 		return err

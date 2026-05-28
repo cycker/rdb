@@ -14,6 +14,7 @@ const (
 	ModuleOpcodeFloat
 	ModuleOpcodeDouble
 	ModuleOpcodeString
+	ModuleOpcodeReJson = 5035677737576115203
 )
 
 type ModuleTypeHandler interface {
@@ -21,6 +22,7 @@ type ModuleTypeHandler interface {
 	ReadFull(buf []byte) error
 	ReadOpcode() (Opcode, error)
 	ReadUInt() (uint64, error)
+	ReadReJson() ([]byte, error)
 	ReadSInt() (int64, error)
 	ReadFloat32() (float32, error)
 	ReadDouble() (float64, error)
@@ -45,7 +47,7 @@ func (m moduleTypeHandlerImpl) ReadOpcode() (Opcode, error) {
 	if err != nil {
 		return 0, err
 	}
-	if code > 5 {
+	if code > 6 {
 		return 0, errors.New("unknown opcode")
 	}
 	return Opcode(code), nil
@@ -76,6 +78,14 @@ func (m moduleTypeHandlerImpl) ReadLength() (uint64, bool, error) {
 	return m.dec.readLength()
 }
 
+func (m moduleTypeHandlerImpl) ReadReJson() ([]byte, error) {
+	value, err := m.dec.readString()
+	if err != nil {
+		return nil, err
+	}
+	return []byte(value), nil
+}
+
 type ModuleTypeHandleFunc func(handler ModuleTypeHandler, encVersion int) (interface{}, error)
 
 func (dec *Decoder) readModuleType() (string, interface{}, error) {
@@ -90,7 +100,7 @@ func (dec *Decoder) handleModuleType(moduleId uint64) (string, interface{}, erro
 	moduleType := moduleTypeNameByID(moduleId)
 	handler, found := dec.withSpecialTypes[moduleType]
 	if !found {
-		fmt.Printf("unknown module type: %s,will skip\n", moduleType)
+		fmt.Printf("unknown module type: %d, %s,will skip\n", moduleId, moduleType)
 		handler = skipModuleAuxData
 	}
 	encVersion := moduleTypeEncVersionByID(moduleId)

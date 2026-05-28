@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hdt3213/rdb/memprofiler"
@@ -24,6 +25,18 @@ type Decoder struct {
 	withSpecialOpCode bool
 	withSpecialTypes  map[string]ModuleTypeHandleFunc
 	maxMember         int
+
+	// 最近成功解析的 record 历史，崩溃时打印出来用于定位错位源头
+	recentRecords    [8]recentRecord
+	recentRecordsIdx int
+}
+
+type recentRecord struct {
+	offset int
+	flag   byte
+	dbIdx  int
+	key    string
+	endAt  int // 该 record 解析完后 stream 位置
 }
 
 // NewDecoder creates a new RDB decoder
@@ -395,7 +408,7 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Hash:       m,
 		}, nil
 	}
-	return nil, fmt.Errorf("unknown type flag: %b", flag)
+	return nil, fmt.Errorf("unknown type flag: 0x%02x (%d)", flag, flag)
 }
 
 func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
@@ -408,6 +421,7 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 		if err != nil {
 			return err
 		}
+		flagOffset := dec.readCount - 1 // 当前 b 在文件中的字节偏移
 		if b == opCodeEOF {
 			break
 		} else if b == opCodeSelectDB {
@@ -518,9 +532,17 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			}
 			continue
 		} else if b == opCodeSlotInfo {
-			// fmt.Printf("opCodeSlotInfo error\n")
-			_, err = dec.readString()
-			if err != nil {
+			// RDB_OPCODE_SLOT_INFO (Redis 7.4+, cluster mode) 格式：
+			//   slot_id, slot_size, expires_slot_size —— 都是 length-encoded
+			// 见 redis 源码 rdb.c rdbSaveDb / load 端 RDB_OPCODE_SLOT_INFO 分支。
+			// 之前实现按单个 string 读会少消耗两个 length-encoded 值，造成后续错位。
+			if _, _, err = dec.readLength(); err != nil {
+				return err
+			}
+			if _, _, err = dec.readLength(); err != nil {
+				return err
+			}
+			if _, _, err = dec.readLength(); err != nil {
 				return err
 			}
 			continue
@@ -542,8 +564,10 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 		base.IdleTime = idleTimeMs
 		obj, err := dec.readObject(b, base)
 		if err != nil {
-			return err
+			return fmt.Errorf("readObject failed at flagOffset=%d (0x%x), db=%d, key=%q, recentRecords=%s: %w",
+				flagOffset, flagOffset, dbIndex, base.Key, dec.formatRecentRecords(), err)
 		}
+		dec.pushRecent(flagOffset, b, dbIndex, base.Key)
 		base.Size = memprofiler.SizeOfObject(obj)
 		base.Type = obj.GetType()
 		tbc := cb(obj)
@@ -573,4 +597,41 @@ func (dec *Decoder) Parse(cb func(object model.RedisObject) bool) (err error) {
 
 func (dec *Decoder) GetReadCount() int {
 	return dec.readCount
+}
+
+func (dec *Decoder) pushRecent(offset int, flag byte, dbIdx int, key string) {
+	k := key
+	if len(k) > 80 {
+		k = k[:80] + "...(truncated)"
+	}
+	dec.recentRecords[dec.recentRecordsIdx] = recentRecord{
+		offset: offset,
+		flag:   flag,
+		dbIdx:  dbIdx,
+		key:    k,
+		endAt:  dec.readCount,
+	}
+	dec.recentRecordsIdx = (dec.recentRecordsIdx + 1) % len(dec.recentRecords)
+}
+
+func (dec *Decoder) formatRecentRecords() string {
+	n := len(dec.recentRecords)
+	var sb strings.Builder
+	sb.WriteByte('[')
+	first := true
+	// 按时间顺序输出：从 idx 开始一圈
+	for i := 0; i < n; i++ {
+		r := dec.recentRecords[(dec.recentRecordsIdx+i)%n]
+		if r.endAt == 0 {
+			continue
+		}
+		if !first {
+			sb.WriteString(", ")
+		}
+		first = false
+		fmt.Fprintf(&sb, "{off=%d(0x%x) type=0x%02x db=%d endAt=%d(0x%x) keyLen=%d key=%q}",
+			r.offset, r.offset, r.flag, r.dbIdx, r.endAt, r.endAt, len(r.key), r.key)
+	}
+	sb.WriteByte(']')
+	return sb.String()
 }

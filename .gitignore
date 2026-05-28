@@ -18,3 +18,11 @@ target
 large.rdb
 /large.aof
 /large.json
+*.rdb
+build
+*.json
+out
+tests/*
+x.json
+x.keys
+xx
