@@ -13,7 +13,7 @@ import (
 const help = `
 This is a tool to parse Redis' RDB files
 Options:
-  -c command, including: json/memory/aof/bigkey/prefix/flamegraph
+  -c command, including: json/keys/memory/aof/bigkey/prefix/flamegraph
   -o output file path
   -n number of result, using in command: bigkey/prefix
   -port listen port for flame graph web service
@@ -26,15 +26,17 @@ Examples:
 parameters between '[' and ']' is optional
 1. convert rdb to json
   rdb -c json -o dump.json dump.rdb
-2. generate memory report
+2. list key metadata as JSON Lines (no values)
+  rdb -c keys [-o keys.jsonl] dump.rdb
+3. generate memory report
   rdb -c memory -o memory.csv dump.rdb
-3. convert to aof file
+4. convert to aof file
   rdb -c aof -o dump.aof dump.rdb
-4. get largest keys
+5. get largest keys
   rdb -c bigkey [-o dump.aof] [-n 10] dump.rdb
-5. get number and memory size by prefix
+6. get number and memory size by prefix
   rdb -c prefix [-n 10] [-max-depth 3] [-o prefix-report.csv] dump.rdb
-6. draw flamegraph
+7. draw flamegraph
   rdb -c flamegraph [-port 16379] [-sep :] dump.rdb
 `
 
@@ -88,6 +90,9 @@ func main() {
 	if noExpired {
 		options = append(options, helper.WithNoExpiredOption())
 	}
+	if cmd == "keys" && maxLoadMember <= 0 {
+		maxLoadMember = 1
+	}
 	if maxLoadMember > 0 {
 		options = append(options, helper.WithMaxLoadMemberOption(maxLoadMember))
 	}
@@ -107,7 +112,7 @@ func main() {
 
 	switch cmd {
 	case "keys":
-		err = helper.Keys(src, output, options...)
+		err = helper.Keys(src, outputFile, options...)
 	case "json":
 		err = helper.ToJsons(src, output, options...)
 	case "memory":

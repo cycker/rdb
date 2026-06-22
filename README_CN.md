@@ -12,6 +12,7 @@
 
 这是一个可以用于二次开发和内存分析的 RDB 文件分析工具，它具备下列能力：
 - 为 RDB 文件生成内存用量报告
+- 以 JSON Lines 格式列出键元数据（不含 value）
 - 将 RDB 文件中键值对数据转换为 JSON 格式
 - 将 RDB 文件转换为 AOF 文件（即 Redis 序列化协议）
 - 寻找 RDB 文件中大键值对
@@ -39,7 +40,7 @@ go install github.com/hdt3213/rdb@latest
 $ rdb
 This is a tool to parse Redis' RDB files
 Options:
-  -c command, including: json/memory/aof/bigkey/flamegraph
+  -c command, including: json/keys/memory/aof/bigkey/flamegraph
   -o output file path
   -n number of result, using in 
   -port listen port for flame graph web service
@@ -52,13 +53,15 @@ Examples:
 parameters between '[' and ']' is optional
 1. convert rdb to json
   rdb -c json -o dump.json dump.rdb
-2. generate memory report
+2. list key metadata as JSON Lines (no values)
+  rdb -c keys [-o keys.jsonl] dump.rdb
+3. generate memory report
   rdb -c memory -o memory.csv dump.rdb
-3. convert to aof file
+4. convert to aof file
   rdb -c aof -o dump.aof dump.rdb
-4. get largest keys
+5. get largest keys
   rdb -c bigkey [-o dump.aof] [-n 10] dump.rdb
-5. draw flamegraph
+6. draw flamegraph
   rdb -c flamegraph [-port 16379] [-sep :] dump.rdb
 ```
 
@@ -89,6 +92,31 @@ rdb -c json -o intset_16.json cases/intset_16.rdb
     {"db":0,"key":"zset","expiration":"2022-02-18T06:15:29.18+08:00","size":57,"type":"zset","entries":[{"member":"zn4ejjo4ths63irg","score":1},{"member":"1ik4jifkg6olxf5n","score":2}]},
     {"db":0,"key":"set","expiration":"2022-02-18T06:15:29.18+08:00","size":39,"type":"set","members":["2hzm5rnmkmwb3zqd","tdje6bk22c6ddlrw"]}
 ]
+```
+
+# 列出键元数据（JSON Lines）
+
+`keys` 命令用于输出键的元数据，不包含 value 内容。与 `json` 命令不同，不会输出 `value`、`hash`、`members` 等字段。每行一个 JSON 对象（JSONL 格式）。
+
+用法：
+
+```
+rdb -c keys [-o <output_path>] <source_path>
+```
+
+省略 `-o` 时输出到 stdout。支持 `-regex`、`-no-expired`、`-max-load-member` 等选项。未指定 `-max-load-member` 时默认值为 `1`，在保持 element_count 准确的同时降低内存占用。
+
+示例：
+
+```
+rdb -c keys -o keys.jsonl cases/memory.rdb
+```
+
+输出示例：
+
+```json
+{"db":0,"key":"hash","type":"hash","size":131,"encoding":"ziplist","element_count":2,"bucket":351729}
+{"db":0,"key":"list","type":"list","size":203,"encoding":"quicklist","element_count":4,"bucket":202945}
 ```
 
 <details>

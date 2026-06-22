@@ -16,6 +16,7 @@ It provides abilities to:
 
 - Generate memory report for rdb file
 - Convert RDB files to JSON
+- List key metadata as JSON Lines (no values)
 - Convert RDB files to Redis Serialization Protocol (or AOF file)
 - Find the biggest N keys in RDB files
 - Draw FlameGraph to analysis which kind of keys occupied most memory
@@ -52,7 +53,7 @@ use `rdb` command in terminal, you can see it's manual
 ```
 This is a tool to parse Redis' RDB files
 Options:
-  -c command, including: json/memory/aof/bigkey/prefix/flamegraph
+  -c command, including: json/keys/memory/aof/bigkey/prefix/flamegraph
   -o output file path, if there is no `-o` option, output to stdout
   -n number of result, using in command: bigkey/prefix
   -port listen port for flame graph web service
@@ -65,15 +66,17 @@ Examples:
 parameters between '[' and ']' is optional
 1. convert rdb to json
   rdb -c json -o dump.json dump.rdb
-2. generate memory report
+2. list key metadata as JSON Lines (no values)
+  rdb -c keys [-o keys.jsonl] dump.rdb
+3. generate memory report
   rdb -c memory -o memory.csv dump.rdb
-3. convert to aof file
+4. convert to aof file
   rdb -c aof -o dump.aof dump.rdb
-4. get largest keys
+5. get largest keys
   rdb -c bigkey [-o dump.aof] [-n 10] dump.rdb
-5. get number and size by prefix
+6. get number and size by prefix
   rdb -c prefix [-n 10] [-max-depth 3] [-o prefix-report.csv] dump.rdb
-6. draw flamegraph
+7. draw flamegraph
   rdb -c flamegraph [-port 16379] [-sep :] dump.rdb
 ```
 
@@ -104,6 +107,31 @@ The examples for json result:
     {"db":0,"key":"zset","expiration":"2022-02-18T06:15:29.18+08:00","size":57,"type":"zset","entries":[{"member":"zn4ejjo4ths63irg","score":1},{"member":"1ik4jifkg6olxf5n","score":2}]},
     {"db":0,"key":"set","expiration":"2022-02-18T06:15:29.18+08:00","size":39,"type":"set","members":["2hzm5rnmkmwb3zqd","tdje6bk22c6ddlrw"]}
 ]
+```
+
+# List key metadata (JSON Lines)
+
+Use the `keys` command to enumerate keys with metadata only. Unlike `json`, it does not include value payloads (`value`, `hash`, `members`, etc.). Output is one JSON object per line (JSONL).
+
+Usage:
+
+```
+rdb -c keys [-o <output_path>] <source_path>
+```
+
+If `-o` is omitted, output goes to stdout. Supports `-regex`, `-no-expired`, and `-max-load-member` like other commands. When `-max-load-member` is not set, it defaults to `1` to reduce memory use while keeping accurate element counts.
+
+Example:
+
+```
+rdb -c keys -o keys.jsonl cases/memory.rdb
+```
+
+Output example:
+
+```json
+{"db":0,"key":"hash","type":"hash","size":131,"encoding":"ziplist","element_count":2,"bucket":351729}
+{"db":0,"key":"list","type":"list","size":203,"encoding":"quicklist","element_count":4,"bucket":202945}
 ```
 
 <details>

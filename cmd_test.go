@@ -23,6 +23,11 @@ func TestCmd(t *testing.T) {
 	if f, _ := os.Stat("tmp/cmd.json"); f == nil {
 		t.Error("command json failed")
 	}
+	os.Args = []string{"", "-c", "keys", "-o", "tmp/keys.jsonl", "cases/memory.rdb"}
+	main()
+	if f, _ := os.Stat("tmp/keys.jsonl"); f == nil {
+		t.Error("command keys failed")
+	}
 	os.Args = []string{"", "-c", "memory", "-o", "tmp/memory.csv", "cases/memory.rdb"}
 	main()
 	if f, _ := os.Stat("tmp/memory.csv"); f == nil {

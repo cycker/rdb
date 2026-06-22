@@ -12,43 +12,6 @@ import (
 
 var jsonEncoder = sonic.ConfigDefault
 
-// Keys read rdb file and convert to json file
-func Keys(rdbFilename string, jsonFilename string, options ...interface{}) error {
-	if rdbFilename == "" {
-		return errors.New("src file path is required")
-	}
-	if jsonFilename == "" {
-		return errors.New("output file path is required")
-	}
-	// open file
-	rdbFile, err := os.Open(rdbFilename)
-	if err != nil {
-		return fmt.Errorf("open rdb %s failed, %v", rdbFilename, err)
-	}
-	defer func() {
-		_ = rdbFile.Close()
-	}()
-	jsonFile, err := os.Create(jsonFilename)
-	if err != nil {
-		return fmt.Errorf("create json %s failed, %v", jsonFilename, err)
-	}
-	defer func() {
-		_ = jsonFile.Close()
-	}()
-	// create decoder
-	var dec decoder = core.NewDecoder(rdbFile)
-	if dec, err = wrapDecoder(dec, options...); err != nil {
-		return err
-	}
-
-	err = dec.Parse(func(object model.RedisObject) bool {
-		jsonFile.WriteString(fmt.Sprintf("%s\n", object.GetKey()))
-		return true
-	})
-
-	return nil
-}
-
 // ToJsons read rdb file and convert to json file
 func ToJsons(rdbFilename string, jsonFilename string, options ...interface{}) error {
 	if rdbFilename == "" {
