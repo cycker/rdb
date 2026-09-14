@@ -37,6 +37,8 @@ const (
 	ZSetEncoding = "zset"
 	// HashEncoding is formed by a length encoding and some string
 	HashEncoding = "hash"
+	// Hash2Encoding is Valkey 9 hashtable hash with optional per-field TTL (RDB_TYPE_HASH_2)
+	Hash2Encoding = "hash2"
 	// ZSet2Encoding is zset version2 which stores doubles in binary format
 	ZSet2Encoding = "zset2"
 	// ZipMapEncoding has been deprecated
@@ -188,6 +190,9 @@ func (o *ListObject) MarshalJSON() ([]byte, error) {
 type HashObject struct {
 	*BaseObject
 	Hash map[string][]byte
+	// FieldExpire stores per-field absolute expiration in milliseconds (Valkey 9 HASH_2 / Redis 7.4 hash metadata).
+	// Fields without TTL are omitted. Value -1 means EXPIRY_NONE and should not appear.
+	FieldExpire map[string]int64 `json:"field_expire,omitempty"`
 }
 
 // GetType returns redis object type
@@ -208,10 +213,12 @@ func (o *HashObject) MarshalJSON() ([]byte, error) {
 	}
 	o2 := struct {
 		*BaseObject
-		Hash map[string]string `json:"hash"`
+		Hash        map[string]string `json:"hash"`
+		FieldExpire map[string]int64  `json:"field_expire,omitempty"`
 	}{
-		BaseObject: o.BaseObject,
-		Hash:       m,
+		BaseObject:  o.BaseObject,
+		Hash:        m,
+		FieldExpire: o.FieldExpire,
 	}
 	return json.Marshal(o2)
 }

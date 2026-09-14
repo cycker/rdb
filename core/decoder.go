@@ -16,6 +16,18 @@ import (
 	"github.com/hdt3213/rdb/model"
 )
 
+// RDB magic dialects
+const (
+	magicRedis  = "REDIS"
+	magicValkey = "VALKEY"
+)
+
+// foreign RDB version range reserved by Valkey for non-OSS Redis (12-79)
+const (
+	foreignVersionMin = 12
+	foreignVersionMax = 79
+)
+
 // Decoder is an instance of rdb parsing process
 type Decoder struct {
 	input     *bufio.Reader
@@ -25,6 +37,10 @@ type Decoder struct {
 	withSpecialOpCode bool
 	withSpecialTypes  map[string]ModuleTypeHandleFunc
 	maxMember         int
+
+	// magic is REDIS or VALKEY; rdbVersion is the numeric RDB version from the header
+	magic      string
+	rdbVersion int
 
 	// 最近成功解析的 record 历史，崩溃时打印出来用于定位错位源头
 	recentRecords    [8]recentRecord
@@ -77,8 +93,9 @@ func (dec *Decoder) WithSpecialType(moduleType string, f ModuleTypeHandleFunc) *
 var magicNumber = []byte("REDIS")
 
 const (
-	minVersion = 1
-	maxVersion = 12
+	minVersion      = 1
+	maxRedisVersion = 12  // Redis OSS / CE including 7.4 (RDB 12)
+	valkeyRDB80     = 80  // Valkey 9.0
 )
 
 const (
@@ -95,7 +112,8 @@ const (
 	opCodeLockingKey      = 201 // 0xc9 是2.8.17自研版迁移后留下来的一个特殊的opCode
 	opCodeFunction2       = 245 // function library data
 	opCodeFunction2_PREGA = 246 // 0xcc 是2.8.17自研版迁移后留下来的一个特殊的opCode
-	opCodeSlotInfo        = 244 // slot info
+	opCodeSlotInfo        = 244 // slot info (Redis 7.4+ / Valkey foreign)
+	opCodeSlotImport      = 243 // Valkey 9.0 slot import state
 )
 
 const (
@@ -121,11 +139,18 @@ const (
 	typeStreamListPacks2
 	typeSetListPack
 	typeStreamListPacks3
-	typeHashMetadataPreGa // 22 added in 7.4
+	typeHashMetadataPreGa // 22 Redis 7.4 Pre-GA; Valkey 9 HASH_2 uses same opcode
 	typeHashListpackExPre // 23 added in 7.4
 	typeHashMetadata      // 24 added in 7.4
 	typeHashListpackEx    // 25 added in 7.4
 )
+
+// typeHash2 is Valkey 9 RDB_TYPE_HASH_2 (opcode 22). Same numeric value as typeHashMetadataPreGa;
+// disambiguate via Decoder.rdbVersion >= 80.
+const typeHash2 = typeHashMetadataPreGa
+
+// hashFieldExpiryNone is Valkey EXPIRY_NONE (-1): field has no TTL.
+const hashFieldExpiryNone int64 = -1
 
 var encodingMap = map[int]string{
 	typeString:           model.StringEncoding,
@@ -148,7 +173,9 @@ var encodingMap = map[int]string{
 	typeSetListPack:      model.ListPackEncoding,
 }
 
-// checkHeader checks whether input has valid RDB file header
+// checkHeader checks whether input has valid RDB file header.
+// Accepts REDIS + version 1..12 (Redis OSS / Valkey 8) and VALKEY + version 80 (Valkey 9).
+// Rejects VALKEY with version <= 79 and REDIS with version >= 80 (Valkey foreign range rules).
 func (dec *Decoder) checkHeader() error {
 	header := make([]byte, 9)
 	err := dec.readFull(header)
@@ -158,17 +185,59 @@ func (dec *Decoder) checkHeader() error {
 	if err != nil {
 		return fmt.Errorf("io error: %v", err)
 	}
-	if !bytes.Equal(header[0:5], magicNumber) {
+
+	var magic string
+	var versionStr string
+	if bytes.Equal(header[0:6], []byte("REDIS0")) {
+		// REDIS0xxx — 4-digit version after "REDIS" (e.g. REDIS0011)
+		magic = magicRedis
+		versionStr = string(header[5:])
+	} else if bytes.Equal(header[0:6], []byte("VALKEY")) {
+		// VALKEYnnn — 3-digit version after "VALKEY" (e.g. VALKEY080)
+		magic = magicValkey
+		versionStr = string(header[6:])
+	} else if bytes.Equal(header[0:5], magicNumber) {
+		// legacy path: REDIS + 4 digits without requiring the '0' of REDIS0
+		magic = magicRedis
+		versionStr = string(header[5:])
+	} else {
 		return errors.New("file is not a RDB file")
 	}
-	version, err := strconv.Atoi(string(header[5:]))
+
+	version, err := strconv.Atoi(versionStr)
 	if err != nil {
-		return fmt.Errorf("%s is not valid version number", string(header[5:]))
+		return fmt.Errorf("%s is not valid version number", versionStr)
 	}
-	if version < minVersion || version > maxVersion {
+	if version < minVersion {
 		return fmt.Errorf("cannot parse version: %d", version)
 	}
+	if magic == magicValkey && version <= foreignVersionMax {
+		return fmt.Errorf("VALKEY magic with RDB version %d is invalid (need > %d)", version, foreignVersionMax)
+	}
+	if magic == magicRedis && version > foreignVersionMax {
+		return fmt.Errorf("REDIS magic with RDB version %d is invalid (Valkey 9 uses VALKEY magic)", version)
+	}
+	if magic == magicRedis && version > maxRedisVersion {
+		// Allow Redis versions in foreign range 12..79 only up to what we implement (12).
+		// Versions 13..79 are rejected as unsupported foreign Redis formats.
+		if version >= foreignVersionMin && version <= foreignVersionMax {
+			return fmt.Errorf("cannot parse foreign Redis RDB version: %d", version)
+		}
+		return fmt.Errorf("cannot parse version: %d", version)
+	}
+	if magic == magicValkey && version != valkeyRDB80 {
+		// Currently only Valkey RDB 80 is implemented; reject unknown future Valkey versions strictly.
+		return fmt.Errorf("unsupported Valkey RDB version: %d (supported: %d)", version, valkeyRDB80)
+	}
+
+	dec.magic = magic
+	dec.rdbVersion = version
 	return nil
+}
+
+// isValkey80 reports whether this file is Valkey 9 RDB dialect (HASH_2 at opcode 22).
+func (dec *Decoder) isValkey80() bool {
+	return dec.magic == magicValkey && dec.rdbVersion >= valkeyRDB80
 }
 
 func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisObject, error) {
@@ -383,6 +452,21 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Hash:       m,
 		}, nil
 	case typeHashMetadataPreGa:
+		// Opcode 22: Valkey 9 HASH_2 vs Redis 7.4 HASH_METADATA_PRE_GA
+		if dec.isValkey80() {
+			m, fieldExpire, realSize, err := dec.readHash2()
+			if err != nil {
+				return nil, err
+			}
+			base.Encoding = model.Hash2Encoding
+			base.RealMember = realSize
+			base.LoadMember = len(m)
+			return &model.HashObject{
+				BaseObject:  base,
+				Hash:        m,
+				FieldExpire: fieldExpire,
+			}, nil
+		}
 		//fmt.Printf("typeHashMetadataPreGa start\n")
 		m, extra, realSize, err := dec.readHashMetadata(true)
 		if err != nil {
@@ -544,6 +628,24 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			}
 			if _, _, err = dec.readLength(); err != nil {
 				return err
+			}
+			continue
+		} else if b == opCodeSlotImport {
+			// Valkey 9 RDB_OPCODE_SLOT_IMPORT: job_name(string) + n + n*(start,end)
+			if _, err = dec.readString(); err != nil {
+				return err
+			}
+			n, _, err := dec.readLength()
+			if err != nil {
+				return err
+			}
+			for i := uint64(0); i < n; i++ {
+				if _, _, err = dec.readLength(); err != nil {
+					return err
+				}
+				if _, _, err = dec.readLength(); err != nil {
+					return err
+				}
 			}
 			continue
 		}

@@ -23,7 +23,10 @@ It provides abilities to:
 - Customize data usage
 - Generate RDB file
 
-Support RDB version: 1 <= version <= 12(Redis 7.2)
+Support RDB version:
+- Redis: 1 <= version <= 12 (Redis OSS through 7.2, Redis CE 7.4 hash metadata types)
+- Valkey 8.x: REDIS magic + RDB version 11 (compatible with Redis OSS 7.2)
+- Valkey 9.x: VALKEY magic + RDB version 80 (including `HASH_2` with per-field TTL)
 
 If you read Chinese, you could find a thorough introduction to the RDB file format here: [Golang 实现 Redis(11): RDB 文件格式](https://www.cnblogs.com/Finley/p/16251360.html)
 

@@ -300,10 +300,59 @@ func (dec *Decoder) readHashMetadata(isPre bool) (map[string][]byte, *model.List
 	return m, detail, realSize, nil
 }
 
+// readHash2 reads Valkey 9 RDB_TYPE_HASH_2 (opcode 22).
+// Format: len + for each entry: field, value, expiry_ms (8-byte little-endian int64).
+// EXPIRY_NONE (-1) means the field has no TTL.
+func (dec *Decoder) readHash2() (map[string][]byte, map[string]int64, int, error) {
+	size, _, err := dec.readLength()
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	realSize := int(size)
+	m := make(map[string][]byte, size)
+	var fieldExpire map[string]int64
+	for i := uint64(0); i < size; i++ {
+		field, err := dec.readString()
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		value, err := dec.readString()
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		err = dec.readFull(dec.buffer)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		expiry := int64(binary.LittleEndian.Uint64(dec.buffer))
+		fieldStr := unsafeBytes2Str(field)
+		if dec.maxMember > 0 && int(i) > dec.maxMember {
+			continue
+		}
+		m[fieldStr] = value
+		if expiry != hashFieldExpiryNone {
+			if fieldExpire == nil {
+				fieldExpire = make(map[string]int64)
+			}
+			fieldExpire[fieldStr] = expiry
+		}
+	}
+	return m, fieldExpire, realSize, nil
+}
+
 func (enc *Encoder) WriteHashMapObject(key string, hash map[string][]byte, options ...interface{}) error {
 	err := enc.beforeWriteObject(options...)
 	if err != nil {
 		return err
+	}
+	fieldExpire := fieldExpireFromOptions(options...)
+	if enc.rdbVersion >= valkeyRDB80 && len(fieldExpire) > 0 {
+		err = enc.writeHash2Encoding(key, hash, fieldExpire)
+		if err != nil {
+			return err
+		}
+		enc.state = writtenObjectState
+		return nil
 	}
 	ok, err := enc.tryWriteZipListHashMap(key, hash, options...)
 	if err != nil {
@@ -317,6 +366,33 @@ func (enc *Encoder) WriteHashMapObject(key string, hash map[string][]byte, optio
 	}
 	enc.state = writtenObjectState
 	return nil
+}
+
+// FieldExpireOption carries per-field absolute expiration timestamps in milliseconds.
+type FieldExpireOption map[string]int64
+
+// WithFieldExpire attaches per-field TTLs for Valkey 9 HASH_2 encoding.
+func WithFieldExpire(fieldExpire map[string]int64) FieldExpireOption {
+	return FieldExpireOption(fieldExpire)
+}
+
+func fieldExpireFromOptions(options ...interface{}) map[string]int64 {
+	for _, opt := range options {
+		if o, ok := opt.(FieldExpireOption); ok {
+			return map[string]int64(o)
+		}
+	}
+	return nil
+}
+
+// WriteHashMapObjectWithExpire writes a hash; when rdbVersion >= 80 and fieldExpire is non-empty,
+// it encodes as HASH_2 with per-field millisecond expirations.
+func (enc *Encoder) WriteHashMapObjectWithExpire(key string, hash map[string][]byte, fieldExpire map[string]int64, options ...interface{}) error {
+	opts := options
+	if len(fieldExpire) > 0 {
+		opts = append(opts, WithFieldExpire(fieldExpire))
+	}
+	return enc.WriteHashMapObject(key, hash, opts...)
 }
 
 func (enc *Encoder) writeHashEncoding(key string, hash map[string][]byte, options ...interface{}) error {
@@ -338,6 +414,44 @@ func (enc *Encoder) writeHashEncoding(key string, hash map[string][]byte, option
 			return err
 		}
 		err = enc.writeString(unsafeBytes2Str(value))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeHash2Encoding writes Valkey 9 RDB_TYPE_HASH_2: len + field + value + expiry_ms(8 LE) per entry.
+func (enc *Encoder) writeHash2Encoding(key string, hash map[string][]byte, fieldExpire map[string]int64) error {
+	err := enc.write([]byte{typeHash2})
+	if err != nil {
+		return err
+	}
+	err = enc.writeString(key)
+	if err != nil {
+		return err
+	}
+	err = enc.writeLength(uint64(len(hash)))
+	if err != nil {
+		return err
+	}
+	for field, value := range hash {
+		err = enc.writeString(field)
+		if err != nil {
+			return err
+		}
+		err = enc.writeString(unsafeBytes2Str(value))
+		if err != nil {
+			return err
+		}
+		expiry := hashFieldExpiryNone
+		if fieldExpire != nil {
+			if e, ok := fieldExpire[field]; ok {
+				expiry = e
+			}
+		}
+		binary.LittleEndian.PutUint64(enc.buffer, uint64(expiry))
+		err = enc.write(enc.buffer)
 		if err != nil {
 			return err
 		}

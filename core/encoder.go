@@ -22,6 +22,10 @@ type Encoder struct {
 	hashZipListOpt  *zipListOpt
 	zsetZipListOpt  *zipListOpt
 	listZipListSize int
+
+	// rdbVersion controls header and type selection. Default 11 (REDIS0011).
+	// Set to 80 for Valkey 9 (VALKEY080) which enables HASH_2 encoding.
+	rdbVersion int
 }
 
 type zipListOpt struct {
@@ -99,6 +103,7 @@ func NewEncoder(writer io.Writer) *Encoder {
 		state:           startState,
 		existDB:         make(map[uint]struct{}),
 		listZipListSize: 4 * 1024,
+		rdbVersion:      11, // REDIS0011 by default
 	}
 }
 
@@ -129,6 +134,13 @@ func (enc *Encoder) SetZSetZipListOpt(maxValue, maxEntries int) *Encoder {
 	return enc
 }
 
+// SetRDBVersion sets the target RDB version written by WriteHeader and used for type selection.
+// Use 11 for Redis/Valkey 8 (REDIS0011), 80 for Valkey 9 (VALKEY080).
+func (enc *Encoder) SetRDBVersion(ver int) *Encoder {
+	enc.rdbVersion = ver
+	return enc
+}
+
 // remain unfixed bugs, don't open
 func (enc *Encoder) EnableCompress() *Encoder {
 	enc.compress = true
@@ -147,23 +159,56 @@ func (enc *Encoder) write(p []byte) error {
 	return nil
 }
 
-var rdbHeader = []byte("REDIS0011")
-
 func (enc *Encoder) validateStateChange(toState string) bool {
 	_, ok := stateChanges[enc.state][toState]
 	return ok
+}
+
+func (enc *Encoder) headerBytes() ([]byte, error) {
+	ver := enc.rdbVersion
+	if ver == 0 {
+		ver = 11
+	}
+	if ver >= valkeyRDB80 {
+		// Valkey 9: VALKEY + 3-digit version, e.g. VALKEY080
+		if ver > 999 {
+			return nil, fmt.Errorf("rdb version %d too large for VALKEY header", ver)
+		}
+		return []byte(fmt.Sprintf("VALKEY%03d", ver)), nil
+	}
+	if ver < 1 || ver > maxRedisVersion {
+		return nil, fmt.Errorf("unsupported redis rdb version for encode: %d", ver)
+	}
+	return []byte(fmt.Sprintf("REDIS%04d", ver)), nil
 }
 
 func (enc *Encoder) WriteHeader() error {
 	if !enc.validateStateChange(writtenHeaderState) {
 		return fmt.Errorf("cannot writing header at state: %s", enc.state)
 	}
-	err := enc.write(rdbHeader)
+	hdr, err := enc.headerBytes()
+	if err != nil {
+		return err
+	}
+	err = enc.write(hdr)
 	if err != nil {
 		return err
 	}
 	enc.state = writtenHeaderState
 	return nil
+}
+
+// WriteHeaderWith writes an explicit magic+version header (9 bytes).
+// magic must be "REDIS" or "VALKEY". For REDIS, ver is 1..12; for VALKEY, ver must be 80.
+func (enc *Encoder) WriteHeaderWith(magic string, ver int) error {
+	if magic == magicValkey {
+		enc.rdbVersion = ver
+	} else if magic == magicRedis {
+		enc.rdbVersion = ver
+	} else {
+		return fmt.Errorf("unknown magic: %s", magic)
+	}
+	return enc.WriteHeader()
 }
 
 // WriteAux writes aux object
