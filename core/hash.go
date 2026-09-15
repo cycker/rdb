@@ -29,7 +29,7 @@ func (dec *Decoder) readHashMap() (map[string][]byte, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		if dec.maxMember > 0 && i > dec.maxMember {
+		if dec.skipLoadMember(i) {
 			continue
 		}
 		m[unsafeBytes2Str(field)] = value
@@ -189,115 +189,119 @@ func (dec *Decoder) readListPackHash() (map[string][]byte, *model.ListpackDetail
 // readHashListpackEx reads hash listpack ex format (Redis 7.4+)
 // This format supports field expiration time
 // Format: minExpire (from RDB stream as millisecond timestamp), then listpack with field1, value1, expire1, field2, value2, expire2, ...
-func (dec *Decoder) readHashListpackEx(isPre bool) (map[string][]byte, *model.ListpackDetail, error) {
+func (dec *Decoder) readHashListpackEx(isPre bool) (map[string][]byte, map[string]int64, *model.ListpackDetail, int, error) {
 	// Read minExpire from RDB stream before reading listpack (as millisecond timestamp)
 	// readHashListpackEx 需要读取 minExpire，但是 pre 版本不需要
+	minExpire := int64(0)
 	if !isPre {
 		err := dec.readFull(dec.buffer)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, 0, err
 		}
-		minExpire := int64(binary.LittleEndian.Uint64(dec.buffer))
-		_ = minExpire // minExpire is read but not used for now
+		minExpire = int64(binary.LittleEndian.Uint64(dec.buffer))
 	}
+	_ = minExpire // listpack stores absolute field TTLs; minExpire is unused on load
 
 	buf, err := dec.readString()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, 0, err
 	}
 	cursor := 0
 	size := readListPackLength(buf, &cursor)
 
 	m := make(map[string][]byte)
+	var fieldExpire map[string]int64
 	// In hash listpack ex format, entries are stored as: field1, value1, expire1, field2, value2, expire2, ...
-	// Each field has three entries: field, value, expire
 	count := 0
 	for i := 0; i < size; i += 3 {
-		count++
 		key, err := dec.readListPackEntryAsString(buf, &cursor)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, 0, err
 		}
 		val, err := dec.readListPackEntryAsString(buf, &cursor)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, 0, err
 		}
-		// Read expire (can be assigned to _)
-		_, err = dec.readListPackEntryAsInt(buf, &cursor)
+		expire, err := dec.readListPackEntryAsInt(buf, &cursor)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, 0, err
 		}
-		m[unsafeBytes2Str(key)] = val
-		if dec.maxMember > 0 && count > dec.maxMember {
-			break
+		fieldStr := unsafeBytes2Str(key)
+		if expire != 0 {
+			if fieldExpire == nil {
+				fieldExpire = make(map[string]int64)
+			}
+			fieldExpire[fieldStr] = expire
 		}
+		if dec.skipLoadMember(count) {
+			count++
+			continue
+		}
+		count++
+		m[fieldStr] = val
 	}
 	detail := &model.ListpackDetail{
 		RawStringSize: len(buf),
 	}
-	return m, detail, nil
+	return m, fieldExpire, detail, size / 3, nil
 }
 
-// readHashMetadata reads hash metadata format (Redis 7.4+)
-// This format supports field expiration time and uses hashtable encoding
-// Format: minExpire (from RDB stream as millisecond timestamp, only for GA version),
-//
-//	then size, then field1, value1, expire1, field2, value2, expire2, ...
-func (dec *Decoder) readHashMetadata(isPre bool) (map[string][]byte, *model.ListpackDetail, int, error) {
-	// Read minExpire from RDB stream before reading hash entries (as millisecond timestamp)
-	// readHashMetadata GA version needs to read minExpire, but pre version doesn't
+func (dec *Decoder) readHashMetadata(isPre bool) (map[string][]byte, map[string]int64, *model.ListpackDetail, int, error) {
 	minExpire := int64(0)
 	if !isPre {
 		err := dec.readFull(dec.buffer)
 		if err != nil {
-			return nil, nil, 0, errors.New("readHashMetadata readFull minExpire: " + err.Error())
+			return nil, nil, nil, 0, errors.New("readHashMetadata readFull minExpire: " + err.Error())
 		}
 		minExpire = int64(binary.LittleEndian.Uint64(dec.buffer))
 	}
 
-	// Read hash size
 	size, _, err := dec.readLength()
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
 	}
 
 	realSize := int(size)
 	m := make(map[string][]byte)
-	// In hash metadata format, entries are stored as: field1, value1, expire1, field2, value2, expire2, ...
-	// Each field has three entries: field, value, expire
+	var fieldExpire map[string]int64
 	for i := uint64(0); i < size; i++ {
-		// Read expire (as millisecond timestamp, can be assigned to _)
 		expire, _, err := dec.readLength()
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, nil, 0, err
 		}
-		if !isPre {
-			if expire != 0 {
-				expire = uint64(minExpire) + expire - 1
+		absExpire := int64(0)
+		if expire != 0 {
+			absExpire = int64(expire)
+			if !isPre {
+				absExpire = minExpire + int64(expire) - 1
 			}
-			_ = expire // expire is read but not used for now
 		}
 		field, err := dec.readString()
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, nil, 0, err
 		}
 		value, err := dec.readString()
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, nil, 0, err
 		}
 
-		if dec.maxMember > 0 && int(i) > dec.maxMember {
+		if dec.skipLoadMember(int(i)) {
 			continue
 		}
-		m[unsafeBytes2Str(field)] = value
+		fieldStr := unsafeBytes2Str(field)
+		m[fieldStr] = value
+		if absExpire != 0 {
+			if fieldExpire == nil {
+				fieldExpire = make(map[string]int64)
+			}
+			fieldExpire[fieldStr] = absExpire
+		}
 	}
 
-	// Hash metadata uses hashtable encoding, but we return ListpackDetail for consistency
-	// The detail might be nil or contain minimal info since it's not listpack
 	detail := &model.ListpackDetail{
-		RawStringSize: 0, // Not applicable for hashtable
+		RawStringSize: 0,
 	}
-	return m, detail, realSize, nil
+	return m, fieldExpire, detail, realSize, nil
 }
 
 // readHash2 reads Valkey 9 RDB_TYPE_HASH_2 (opcode 22).
@@ -326,7 +330,7 @@ func (dec *Decoder) readHash2() (map[string][]byte, map[string]int64, int, error
 		}
 		expiry := int64(binary.LittleEndian.Uint64(dec.buffer))
 		fieldStr := unsafeBytes2Str(field)
-		if dec.maxMember > 0 && int(i) > dec.maxMember {
+		if dec.skipLoadMember(int(i)) {
 			continue
 		}
 		m[fieldStr] = value

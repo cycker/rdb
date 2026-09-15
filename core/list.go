@@ -38,7 +38,7 @@ func (dec *Decoder) readList() ([][]byte, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		if dec.maxMember > 0 && i > dec.maxMember {
+		if dec.skipLoadMember(i) {
 			continue
 		}
 		values = append(values, val)

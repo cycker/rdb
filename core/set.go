@@ -30,7 +30,7 @@ func (dec *Decoder) readSet() ([][]byte, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		if i > dec.maxMember && dec.maxMember > 0 {
+		if dec.skipLoadMember(i) {
 			continue
 		}
 		values = append(values, val)

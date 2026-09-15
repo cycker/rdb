@@ -68,6 +68,29 @@ def decode_rdb_with_limiter(rdb_file_name: str, pattern: str, cmd: str):
         threadLimiter.release()
 
 
+# Redis CLUSTER KEYSLOT: CRC16-XMODEM of the hash tag, then & 16383.
+def crc16_xmodem(data: bytes) -> int:
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xffff
+            else:
+                crc = (crc << 1) & 0xffff
+    return crc
+
+
+def redis_cluster_slot(key: str) -> int:
+    s = key
+    start = s.find('{')
+    if start != -1:
+        end = s.find('}', start + 1)
+        if end > start + 1:
+            s = s[start + 1:end]
+    return crc16_xmodem(s.encode('utf-8', errors='surrogateescape')) & 16383
+
+
 def parse_seg_from_filename(json_path: str):
     """从 json 文件名解析 segStart, segEnd。文件名形如 json.dump.rdb-0-16383-master-127-0-0-1-50001 或 dump.rdb-0-16383-..."""
     name = os.path.basename(json_path)
@@ -78,8 +101,10 @@ def parse_seg_from_filename(json_path: str):
 
 
 def check_slot_one(json_path: str, prefix: str = ""):
-    """逐行读入 json，若 bucket 不在 [segStart, segEnd]（从文件名解析）内则打印。返回越界数量。"""
+    """逐行读入 json。文件名 segEnd < 16384 时按 Redis cluster slot 校验 key；
+    否则按 Tendis FNV bucket 字段校验。返回越界数量。"""
     seg_start, seg_end = parse_seg_from_filename(json_path)
+    use_cluster_slot = seg_end < 16384
     not_in_slot = 0
     total = 0
     skip = 0
@@ -90,16 +115,25 @@ def check_slot_one(json_path: str, prefix: str = ""):
                 continue
             try:
                 obj = json.loads(line.rstrip(','))
-                bucket = obj.get('bucket')
                 key_type = obj.get('type')  # rdb meta key
                 total += 1
                 if key_type == '':
                     skip += 1
                     continue
-                if bucket is None:
-                    skip += 1
-                    continue
-                if not (seg_start <= bucket <= seg_end):
+                if use_cluster_slot:
+                    key = obj.get('key')
+                    if key is None:
+                        skip += 1
+                        continue
+                    slot = redis_cluster_slot(str(key))
+                    in_range = seg_start <= slot <= seg_end
+                else:
+                    bucket = obj.get('bucket')
+                    if bucket is None:
+                        skip += 1
+                        continue
+                    in_range = seg_start <= bucket <= seg_end
+                if not in_range:
                     if prefix:
                         print(f"{prefix}{line}")
                     else:
@@ -218,15 +252,15 @@ class RdbDecode:
 
         for filepath in rdb_list:
             t = threading.Thread(target=decode_rdb_with_limiter,
-                                 args=(str(filepath.absolute()), self.pattern, self.cmd))
-            t.daemon = True
+                                 args=(str(filepath.absolute()), self.pattern, self.cmd),
+                                 daemon=False)
             threads.append(t)
 
         for t in threads:
             t.start()
 
         for t in threads:
-            t.join(86400)
+            t.join()
 
         logger.info(f'file_num: {file_num} success: {success_file_num} fail: {fail_file_num} '
                     f'record_total: {record_total} line_total: {line_total}')
@@ -252,7 +286,7 @@ if __name__ == '__main__':
                         help="export key metadata list (rdb -c keys, JSONL, no values). default is full json with values")
     parser.add_argument("--debug", help="debug mode", action="store_true")
     parser.add_argument("--check-slot", action="store_true",
-                        help="read json files from --dir/json/, print lines whose bucket is outside [segStart,segEnd] from filename, then print total count")
+                        help="read json from --dir/json/; if filename segEnd<16384 check Redis cluster slot of key, else check Tendis bucket")
     parser.add_argument("--check-slot-only", action="store_true",
                         help="only run slot check, skip decode")
     args = parser.parse_args()

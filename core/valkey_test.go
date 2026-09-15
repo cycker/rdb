@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -190,9 +191,9 @@ func TestSlotImportSkipped(t *testing.T) {
 		}
 	}
 	writeRawString("abcdefghijklmnopqrstuvwxyzabcdefghijkl") // 40 bytes typical CLUSTER_NAMELEN
-	raw.WriteByte(1) // one range
-	raw.WriteByte(0) // start slot 0
-	raw.WriteByte(10) // end slot 10
+	raw.WriteByte(1)                                         // one range
+	raw.WriteByte(0)                                         // start slot 0
+	raw.WriteByte(10)                                        // end slot 10
 	raw.WriteByte(opCodeSelectDB)
 	raw.WriteByte(0) // db 0
 	raw.WriteByte(typeString)
@@ -272,5 +273,177 @@ func TestWriteHeaderWith(t *testing.T) {
 	}
 	if got := string(buf.Bytes()[:9]); got != "VALKEY080" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestIdleTimeDoesNotLeakToFollowingKeys(t *testing.T) {
+	// REDIS0011: SELECTDB 0, IDLE 42 + string k1, then k2/k3 without IDLE.
+	// Before the fix, k2/k3 incorrectly inherited idle_time=42.
+	raw := bytes.NewBuffer(nil)
+	raw.WriteString("REDIS0011")
+	raw.WriteByte(opCodeSelectDB)
+	raw.WriteByte(0)
+	raw.WriteByte(opCodeIdle)
+	raw.WriteByte(42) // length-encoded idle seconds
+	writeLenStr := func(s string) {
+		raw.WriteByte(byte(len(s)))
+		raw.WriteString(s)
+	}
+	raw.WriteByte(typeString)
+	writeLenStr("idle:craft:1")
+	writeLenStr("v1")
+	raw.WriteByte(typeString)
+	writeLenStr("idle:craft:2")
+	writeLenStr("v2")
+	raw.WriteByte(typeString)
+	writeLenStr("idle:craft:3")
+	writeLenStr("v3")
+	raw.WriteByte(opCodeEOF)
+	raw.Write(make([]byte, 8))
+
+	got := map[string]*uint64{}
+	dec := NewDecoder(bytes.NewReader(raw.Bytes()))
+	err := dec.Parse(func(object model.RedisObject) bool {
+		if o, ok := object.(*model.StringObject); ok {
+			got[o.GetKey()] = o.IdleTime
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("want 3 keys, got %d: %v", len(got), got)
+	}
+	if got["idle:craft:1"] == nil || *got["idle:craft:1"] != 42 {
+		t.Fatalf("key1 idle want 42, got %v", got["idle:craft:1"])
+	}
+	if got["idle:craft:2"] != nil {
+		t.Fatalf("key2 must not inherit idle, got %v", *got["idle:craft:2"])
+	}
+	if got["idle:craft:3"] != nil {
+		t.Fatalf("key3 must not inherit idle, got %v", *got["idle:craft:3"])
+	}
+}
+
+func TestHashMetadataFieldExpireRelative(t *testing.T) {
+	minExpire := int64(1_700_000_000_000)
+	raw := bytes.NewBuffer(nil)
+	raw.WriteString("REDIS0011")
+	raw.WriteByte(opCodeSelectDB)
+	raw.WriteByte(0)
+	raw.WriteByte(typeHashMetadata)
+	writeLenStr := func(s string) {
+		raw.WriteByte(byte(len(s)))
+		raw.WriteString(s)
+	}
+	writeLenStr("hk")
+	if err := binary.Write(raw, binary.LittleEndian, uint64(minExpire)); err != nil {
+		t.Fatal(err)
+	}
+	raw.WriteByte(2) // size
+	raw.WriteByte(1) // relative ttl 1 -> abs minExpire
+	writeLenStr("f1")
+	writeLenStr("v1")
+	raw.WriteByte(0) // no ttl
+	writeLenStr("f2")
+	writeLenStr("v2")
+	raw.WriteByte(opCodeEOF)
+	raw.Write(make([]byte, 8))
+
+	var got *model.HashObject
+	dec := NewDecoder(bytes.NewReader(raw.Bytes()))
+	if err := dec.Parse(func(object model.RedisObject) bool {
+		if o, ok := object.(*model.HashObject); ok {
+			got = o
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("missing hash")
+	}
+	if got.GetEncoding() != model.HashMetadataEncoding {
+		t.Fatalf("encoding want hash-metadata got %s", got.GetEncoding())
+	}
+	if string(got.Hash["f1"]) != "v1" || string(got.Hash["f2"]) != "v2" {
+		t.Fatalf("hash values mismatch: %v", got.Hash)
+	}
+	if got.FieldExpire["f1"] != minExpire {
+		t.Fatalf("f1 expire want %d got %d", minExpire, got.FieldExpire["f1"])
+	}
+	if _, ok := got.FieldExpire["f2"]; ok {
+		t.Fatalf("f2 should have no ttl, got %v", got.FieldExpire)
+	}
+}
+
+func TestExpireTimeMsKeepsSubSecond(t *testing.T) {
+	expireMs := int64(1_700_000_000_123)
+	raw := bytes.NewBuffer(nil)
+	raw.WriteString("REDIS0011")
+	raw.WriteByte(opCodeSelectDB)
+	raw.WriteByte(0)
+	raw.WriteByte(opCodeExpireTimeMs)
+	if err := binary.Write(raw, binary.LittleEndian, uint64(expireMs)); err != nil {
+		t.Fatal(err)
+	}
+	raw.WriteByte(typeString)
+	raw.WriteByte(1)
+	raw.WriteString("k")
+	raw.WriteByte(1)
+	raw.WriteString("v")
+	raw.WriteByte(opCodeEOF)
+	raw.Write(make([]byte, 8))
+
+	var got *model.StringObject
+	dec := NewDecoder(bytes.NewReader(raw.Bytes()))
+	if err := dec.Parse(func(object model.RedisObject) bool {
+		if o, ok := object.(*model.StringObject); ok {
+			got = o
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || got.Expiration == nil {
+		t.Fatal("missing expiration")
+	}
+	if got.Expiration.UnixMilli() != expireMs {
+		t.Fatalf("expire want %d got %d", expireMs, got.Expiration.UnixMilli())
+	}
+}
+
+func TestLockingKeyAndFunctionPreGaAreConsumed(t *testing.T) {
+	raw := bytes.NewBuffer(nil)
+	raw.WriteString("REDIS0011")
+	raw.WriteByte(opCodeSelectDB)
+	raw.WriteByte(0)
+	raw.WriteByte(opCodeFunction2_PREGA)
+	raw.WriteByte(3)
+	raw.WriteString("lib")
+	raw.WriteByte(opCodeLockingKey)
+	raw.WriteByte(4)
+	raw.WriteString("lock")
+	raw.WriteByte(typeString)
+	raw.WriteByte(1)
+	raw.WriteString("k")
+	raw.WriteByte(1)
+	raw.WriteString("v")
+	raw.WriteByte(opCodeEOF)
+	raw.Write(make([]byte, 8))
+
+	var got *model.StringObject
+	dec := NewDecoder(bytes.NewReader(raw.Bytes()))
+	if err := dec.Parse(func(object model.RedisObject) bool {
+		if o, ok := object.(*model.StringObject); ok {
+			got = o
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || got.GetKey() != "k" || string(got.Value) != "v" {
+		t.Fatalf("expected key k after skipping opcodes, got %+v", got)
 	}
 }

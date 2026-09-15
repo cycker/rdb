@@ -39,6 +39,10 @@ const (
 	HashEncoding = "hash"
 	// Hash2Encoding is Valkey 9 hashtable hash with optional per-field TTL (RDB_TYPE_HASH_2)
 	Hash2Encoding = "hash2"
+	// HashMetadataEncoding is Redis 7.4 hashtable hash with per-field TTL
+	HashMetadataEncoding = "hash-metadata"
+	// HashListpackExEncoding is Redis 7.4 listpack hash with per-field TTL
+	HashListpackExEncoding = "hash-listpack-ex"
 	// ZSet2Encoding is zset version2 which stores doubles in binary format
 	ZSet2Encoding = "zset2"
 	// ZipMapEncoding has been deprecated
@@ -114,7 +118,7 @@ func (o *BaseObject) GetExpiration() *time.Time {
 
 // GetSize  returns rdb value size in Byte
 func (o *BaseObject) GetSize() int {
-	if o.RealMember > 0 {
+	if o.RealMember > 0 && o.LoadMember > 0 {
 		return o.Size * o.RealMember / o.LoadMember
 	}
 	return o.Size

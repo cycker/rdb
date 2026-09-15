@@ -16,7 +16,6 @@ func (dec *Decoder) readZSet(zset2 bool) ([]*model.ZSetEntry, int, error) {
 	if dec.maxMember > 0 && realSize > dec.maxMember {
 		vLen = dec.maxMember
 	}
-	maxMemberUint64 := uint64(dec.maxMember)
 	entries := make([]*model.ZSetEntry, 0, vLen)
 	for i := uint64(0); i < length; i++ {
 		member, err := dec.readString()
@@ -32,7 +31,7 @@ func (dec *Decoder) readZSet(zset2 bool) ([]*model.ZSetEntry, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		if dec.maxMember > 0 && i > maxMemberUint64 {
+		if dec.skipLoadMember(int(i)) {
 			continue
 		}
 		entries = append(entries, &model.ZSetEntry{

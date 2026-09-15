@@ -67,15 +67,20 @@ func NewDecoder(reader io.Reader) *Decoder {
 
 func (dec *Decoder) SetMaxLoadMember(maxMember int) {
 	if maxMember < 0 {
-		panic("maxMember must be greater than 0")
+		panic("maxMember must not be negative")
 	}
 	dec.maxMember = maxMember
 }
 
-// WithMaxLoadMember enables returning model.AuxObject to callback
+// WithMaxLoadMember limits how many collection members are loaded (0 = unlimited).
 func (dec *Decoder) WithMaxLoadMember(maxMember int) *Decoder {
 	dec.SetMaxLoadMember(maxMember)
 	return dec
+}
+
+// skipLoadMember reports whether 0-based index i should not be stored.
+func (dec *Decoder) skipLoadMember(i int) bool {
+	return dec.maxMember > 0 && i >= dec.maxMember
 }
 
 // WithSpecialOpCode enables returning model.AuxObject to callback
@@ -94,8 +99,8 @@ var magicNumber = []byte("REDIS")
 
 const (
 	minVersion      = 1
-	maxRedisVersion = 12  // Redis OSS / CE including 7.4 (RDB 12)
-	valkeyRDB80     = 80  // Valkey 9.0
+	maxRedisVersion = 12 // Redis OSS / CE including 7.4 (RDB 12)
+	valkeyRDB80     = 80 // Valkey 9.0
 )
 
 const (
@@ -153,24 +158,28 @@ const typeHash2 = typeHashMetadataPreGa
 const hashFieldExpiryNone int64 = -1
 
 var encodingMap = map[int]string{
-	typeString:           model.StringEncoding,
-	typeList:             model.ListEncoding,
-	typeSet:              model.SetEncoding,
-	typeZset:             model.ZSetEncoding,
-	typeHash:             model.HashEncoding,
-	typeZset2:            model.ZSet2Encoding,
-	typeHashZipMap:       model.ZipMapEncoding,
-	typeListZipList:      model.ZipListEncoding,
-	typeSetIntSet:        model.IntSetEncoding,
-	typeZsetZipList:      model.ZipListEncoding,
-	typeHashZipList:      model.ZipListEncoding,
-	typeListQuickList:    model.QuickListEncoding,
-	typeStreamListPacks:  model.ListPackEncoding,
-	typeStreamListPacks2: model.ListPackEncoding,
-	typeHashListPack:     model.ListPackEncoding,
-	typeZsetListPack:     model.ListPackEncoding,
-	typeListQuickList2:   model.QuickList2Encoding,
-	typeSetListPack:      model.ListPackEncoding,
+	typeString:            model.StringEncoding,
+	typeList:              model.ListEncoding,
+	typeSet:               model.SetEncoding,
+	typeZset:              model.ZSetEncoding,
+	typeHash:              model.HashEncoding,
+	typeZset2:             model.ZSet2Encoding,
+	typeHashZipMap:        model.ZipMapEncoding,
+	typeListZipList:       model.ZipListEncoding,
+	typeSetIntSet:         model.IntSetEncoding,
+	typeZsetZipList:       model.ZipListEncoding,
+	typeHashZipList:       model.ZipListEncoding,
+	typeListQuickList:     model.QuickListEncoding,
+	typeStreamListPacks:   model.ListPackEncoding,
+	typeStreamListPacks2:  model.ListPackEncoding,
+	typeHashListPack:      model.ListPackEncoding,
+	typeZsetListPack:      model.ListPackEncoding,
+	typeListQuickList2:    model.QuickList2Encoding,
+	typeSetListPack:       model.ListPackEncoding,
+	typeHashMetadataPreGa: model.HashMetadataEncoding,
+	typeHashListpackExPre: model.HashListpackExEncoding,
+	typeHashMetadata:      model.HashMetadataEncoding,
+	typeHashListpackEx:    model.HashListpackExEncoding,
 }
 
 // checkHeader checks whether input has valid RDB file header.
@@ -429,18 +438,7 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 			Members:    set,
 		}, nil
 	case typeHashListpackEx:
-		// Listpack 成员数量一般较小，全部解析，不限制数量
-		m, extra, err := dec.readHashListpackEx(false)
-		if err != nil {
-			return nil, err
-		}
-		base.Extra = extra
-		return &model.HashObject{
-			BaseObject: base,
-			Hash:       m,
-		}, nil
-	case typeHashMetadata:
-		m, extra, realSize, err := dec.readHashMetadata(false)
+		m, fieldExpire, extra, realSize, err := dec.readHashListpackEx(false)
 		if err != nil {
 			return nil, err
 		}
@@ -448,8 +446,22 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 		base.LoadMember = len(m)
 		base.Extra = extra
 		return &model.HashObject{
-			BaseObject: base,
-			Hash:       m,
+			BaseObject:  base,
+			Hash:        m,
+			FieldExpire: fieldExpire,
+		}, nil
+	case typeHashMetadata:
+		m, fieldExpire, extra, realSize, err := dec.readHashMetadata(false)
+		if err != nil {
+			return nil, err
+		}
+		base.RealMember = realSize
+		base.LoadMember = len(m)
+		base.Extra = extra
+		return &model.HashObject{
+			BaseObject:  base,
+			Hash:        m,
+			FieldExpire: fieldExpire,
 		}, nil
 	case typeHashMetadataPreGa:
 		// Opcode 22: Valkey 9 HASH_2 vs Redis 7.4 HASH_METADATA_PRE_GA
@@ -467,8 +479,7 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 				FieldExpire: fieldExpire,
 			}, nil
 		}
-		//fmt.Printf("typeHashMetadataPreGa start\n")
-		m, extra, realSize, err := dec.readHashMetadata(true)
+		m, fieldExpire, extra, realSize, err := dec.readHashMetadata(true)
 		if err != nil {
 			return nil, err
 		}
@@ -476,20 +487,22 @@ func (dec *Decoder) readObject(flag byte, base *model.BaseObject) (model.RedisOb
 		base.LoadMember = len(m)
 		base.Extra = extra
 		return &model.HashObject{
-			BaseObject: base,
-			Hash:       m,
+			BaseObject:  base,
+			Hash:        m,
+			FieldExpire: fieldExpire,
 		}, nil
 	case typeHashListpackExPre:
-		// typeHashListpackExPre is the same as typeHashListpackEx, but with pre version
-		//fmt.Printf("typeHashListpackExPre start\n")
-		m, extra, err := dec.readHashListpackEx(true)
+		m, fieldExpire, extra, realSize, err := dec.readHashListpackEx(true)
 		if err != nil {
 			return nil, err
 		}
+		base.RealMember = realSize
+		base.LoadMember = len(m)
 		base.Extra = extra
 		return &model.HashObject{
-			BaseObject: base,
-			Hash:       m,
+			BaseObject:  base,
+			Hash:        m,
+			FieldExpire: fieldExpire,
 		}, nil
 	}
 	return nil, fmt.Errorf("unknown type flag: 0x%02x (%d)", flag, flag)
@@ -599,7 +612,10 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			// fmt.Printf("opCodeTransInfo end\n")
 			continue
 		} else if b == opCodeLockingKey {
-			fmt.Printf("opCodeLockingKey error\n")
+			// 2.8.17 自研 opcode，payload 与 TransInfo 同为一条 length-encoded string
+			if _, err = dec.readString(); err != nil {
+				return err
+			}
 			continue
 		} else if b == opCodeModuleAux {
 			_, _, err = dec.readModuleType()
@@ -607,11 +623,9 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 				return err
 			}
 			continue
-		} else if b == opCodeFunction2 {
-			// fmt.Printf("opCodeFunction2 error\n")
-			// function library data
-			_, err = dec.readString()
-			if err != nil {
+		} else if b == opCodeFunction2 || b == opCodeFunction2_PREGA {
+			// function library payload: one length-encoded string
+			if _, err = dec.readString(); err != nil {
 				return err
 			}
 			continue
@@ -658,12 +672,13 @@ func (dec *Decoder) parse(cb func(object model.RedisObject) bool) error {
 			Key: unsafeBytes2Str(key),
 		}
 		if expireMs > 0 {
-			expiration := time.Unix(expireMs/1000, 0)
+			expiration := time.Unix(expireMs/1000, (expireMs%1000)*int64(time.Millisecond))
 			base.Expiration = &expiration
 			expireMs = 0 // reset expire ms
 		}
 
 		base.IdleTime = idleTimeMs
+		idleTimeMs = nil // idle only applies to the following key, same as expire
 		obj, err := dec.readObject(b, base)
 		if err != nil {
 			return fmt.Errorf("readObject failed at flagOffset=%d (0x%x), db=%d, key=%q, recentRecords=%s: %w",
