@@ -17,6 +17,8 @@ Batch decode dump.rdb-* with the local ./rdb binary.
 ./decode-rdb.py --dir /data/dbbak/get_keys_pattern/ --pattern ".*" --thread 16
 ./decode-rdb.py --dir /data/dbbak/get_keys_pattern/ --keys --pattern ".*"
 ./decode-rdb.py --dir /data/dbbak/get_keys_pattern/ --check-slot
+
+--keys writes json/keys.dump.rdb-* (JSONL metadata) and json/keys.txt (one key per line).
 """
 
 # require ./rdb (or rdb on PATH)
@@ -142,6 +144,43 @@ def check_slot_one(json_path: str, prefix: str = ""):
             except json.JSONDecodeError:
                 continue
     return not_in_slot, total, skip
+
+
+def write_keys_file(dir_path: str, json_glob: str = "keys.dump.rdb-*", out_path: str = ""):
+    """把 json_glob 匹配的 JSONL 里的 key 字段写到一个文件，每行一个 key。"""
+    json_dir = pathlib.Path(dir_path) / "json"
+    if not json_dir.is_dir():
+        my_exit(f"json dir not found: {json_dir}")
+    if not out_path:
+        out_path = str(json_dir / "keys.txt")
+    files = sorted(p for p in json_dir.glob(json_glob) if p.is_file())
+    written = 0
+    skip = 0
+    with open(out_path, 'w', encoding='utf-8', newline='\n') as out:
+        for f in files:
+            with open(f, 'r', encoding='utf-8') as fp:
+                for line in fp:
+                    line = line.strip()
+                    if not line or line in ('[', ']'):
+                        continue
+                    try:
+                        obj = json.loads(line.rstrip(','))
+                    except json.JSONDecodeError:
+                        skip += 1
+                        continue
+                    if not isinstance(obj, dict) or obj.get('type') == '':
+                        skip += 1
+                        continue
+                    key = obj.get('key')
+                    if not isinstance(key, str):
+                        skip += 1
+                        continue
+                    out.write(key)
+                    out.write('\n')
+                    written += 1
+    logger.info(f'wrote {written} keys from {len(files)} files to {out_path}, skip {skip}')
+    print(f"keys_file {out_path} files {len(files)} keys {written} skip {skip}")
+    return out_path, written, skip
 
 
 def check_slot_dir(dir_path: str, json_glob: str = "json.dump.rdb-*"):
@@ -283,7 +322,9 @@ if __name__ == '__main__':
     parser.add_argument("--rdb-glob", help="rdb glob pattern", default="dump.rdb-*")
     parser.add_argument("--rdb", help="path to rdb binary", default="")
     parser.add_argument("--keys", action="store_true",
-                        help="export key metadata list (rdb -c keys, JSONL, no values). default is full json with values")
+                        help="export key metadata list (rdb -c keys, JSONL, no values) and write all key names to json/keys.txt")
+    parser.add_argument("--keys-out", default="",
+                        help="with --keys, path of the merged key list (one key per line). default: <dir>/json/keys.txt")
     parser.add_argument("--debug", help="debug mode", action="store_true")
     parser.add_argument("--check-slot", action="store_true",
                         help="read json from --dir/json/; if filename segEnd<16384 check Redis cluster slot of key, else check Tendis bucket")
@@ -306,6 +347,8 @@ if __name__ == '__main__':
 
     if not args.check_slot_only:
         RdbDecode(args.dir, args.pattern, args.rdb_glob, args.thread, args.debug, cmd).run()
+        if args.keys:
+            write_keys_file(args.dir, out_path=args.keys_out)
 
     if args.check_slot or args.check_slot_only:
         json_glob = "keys.dump.rdb-*" if args.keys else "json.dump.rdb-*"
